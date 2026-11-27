@@ -131,6 +131,22 @@ export function channelModelBoundForPractice(logicalModels: LogicalModel[] | und
     );
 }
 
+export function resolvePracticeVisionCapabilityProfile(logicalModels: LogicalModel[] | undefined, channel: SystemModelChannel, upstreamModel: string) {
+    const normalize = (name: string) =>
+        name
+            .trim()
+            .replace(/^models\//i, "")
+            .toLowerCase();
+    const modelKey = normalize(upstreamModel);
+    if (!modelKey) return undefined;
+    return (logicalModels || [])
+        .filter((logical) => logical.enabled && logical.capability === "text")
+        .flatMap((logical) => logical.bindings)
+        .filter((binding) => binding.enabled && binding.channelId === channel.id && normalize(binding.upstreamModel) === modelKey)
+        .map((binding) => resolveLogicalModelCapabilityProfile(binding, "text", channel, upstreamModel))
+        .find((profile) => profile?.supportsImageInput === true);
+}
+
 /** 池子里某个模型是否被勾选：优先查该能力的池，没有配置该池则回退旧的平面表，最后默认包含。 */
 export function practicePoolIncludes(pool: PracticeModelPoolConfig | undefined, kind: PracticePoolKind, modelKey: string): boolean {
     const scoped = pool?.pools?.[kind];
@@ -148,7 +164,7 @@ function collectPracticePoolCandidates(settings: Pick<AuthSettings, "logicalMode
                 .filter((model) => {
                     const modelName = rawModelName(model).toLowerCase();
                     if (kind === "vision" ? channelModelCapability(channel, model) !== "text" : channelModelCapability(channel, model) !== capability) return false;
-                    if (kind === "vision" && resolveLogicalModelCapabilityProfile({}, "text", channel, rawModelName(model))?.supportsImageInput !== true) return false;
+                    if (kind === "vision" && !resolvePracticeVisionCapabilityProfile(settings.logicalModels, channel, rawModelName(model))) return false;
                     if (!practicePoolIncludes(settings.practiceModelPool, kind, modelName)) return false;
                     // 与系统代理同规则：逻辑模型停用、或该渠道的绑定没开，代理会 403，不能放进池子。
                     if (!channelModelBoundForPractice(settings.logicalModels, channel.id, rawModelName(model))) return false;
@@ -173,7 +189,7 @@ function collectPracticePoolCandidates(settings: Pick<AuthSettings, "logicalMode
                         upstreamModel,
                         channelId: channel.id,
                         channel,
-                        capabilityProfile: resolveLogicalModelCapabilityProfile(bindings[0] || {}, capability, channel, upstreamModel),
+                        capabilityProfile: kind === "vision" ? resolvePracticeVisionCapabilityProfile(settings.logicalModels, channel, upstreamModel) : resolveLogicalModelCapabilityProfile(bindings[0] || {}, capability, channel, upstreamModel),
                     };
                 }),
         );
