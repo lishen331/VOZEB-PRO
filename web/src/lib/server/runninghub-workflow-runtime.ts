@@ -117,7 +117,13 @@ export function channelModelBoundForPractice(logicalModels: LogicalModel[] | und
     return Boolean(findPracticeLogicalModelBinding(logicalModels, channelId, upstreamModel));
 }
 
-function findPracticeLogicalModelBinding(logicalModels: LogicalModel[] | undefined, channelId: string, upstreamModel: string, capability?: LogicalModelCapability): { logicalModelId: string; binding: LogicalModelBinding } | undefined {
+function findPracticeLogicalModelBinding(
+    logicalModels: LogicalModel[] | undefined,
+    channelId: string,
+    upstreamModel: string,
+    capability?: LogicalModelCapability,
+    accepts: (binding: LogicalModelBinding) => boolean = () => true,
+): { logicalModelId: string; binding: LogicalModelBinding } | undefined {
     const normalized = upstreamModel
         .trim()
         .replace(/^models\//i, "")
@@ -133,8 +139,18 @@ function findPracticeLogicalModelBinding(logicalModels: LogicalModel[] | undefin
                 binding.upstreamModel
                     .trim()
                     .replace(/^models\//i, "")
-                    .toLowerCase() === normalized,
+                    .toLowerCase() === normalized &&
+                accepts(binding),
         );
+}
+
+export function resolvePracticeVisionCapabilityProfile(logicalModels: LogicalModel[] | undefined, channel: SystemModelChannel, upstreamModel: string) {
+    return findPracticeVisionBinding(logicalModels, channel, upstreamModel)?.capabilityProfile;
+}
+
+function findPracticeVisionBinding(logicalModels: LogicalModel[] | undefined, channel: SystemModelChannel, upstreamModel: string) {
+    const matched = findPracticeLogicalModelBinding(logicalModels, channel.id, upstreamModel, "text", (binding) => resolveLogicalModelCapabilityProfile(binding, "text", channel, upstreamModel)?.supportsImageInput === true);
+    return matched ? { ...matched, capabilityProfile: resolveLogicalModelCapabilityProfile(matched.binding, "text", channel, upstreamModel) } : undefined;
 }
 
 /** 池子里某个模型是否被勾选：优先查该能力的池，没有配置该池则回退旧的平面表，最后默认包含。 */
@@ -163,7 +179,8 @@ function collectPracticePoolCandidates(
                     if (!practicePoolIncludes(settings.practiceModelPool, kind, modelName) || (requestedModel && !channelSupportsModel([model], requestedModel))) return [];
                     const upstreamModel = rawModelName(model);
                     // The proxy accepts only an enabled logical model bound to this channel and provider model.
-                    const matched = findPracticeLogicalModelBinding(settings.logicalModels, channel.id, upstreamModel, useBoundLogicalId ? capability : undefined);
+                    const visionBinding = kind === "vision" ? findPracticeVisionBinding(settings.logicalModels, channel, upstreamModel) : undefined;
+                    const matched = kind === "vision" ? visionBinding : findPracticeLogicalModelBinding(settings.logicalModels, channel.id, upstreamModel, useBoundLogicalId ? capability : undefined);
                     if (!matched) return [];
                     return [
                         {
@@ -171,7 +188,7 @@ function collectPracticePoolCandidates(
                             upstreamModel,
                             channelId: channel.id,
                             channel,
-                            capabilityProfile: resolveLogicalModelCapabilityProfile(matched.binding, capability, channel, upstreamModel),
+                            capabilityProfile: visionBinding?.capabilityProfile ?? resolveLogicalModelCapabilityProfile(matched.binding, capability, channel, upstreamModel),
                         },
                     ];
                 })
