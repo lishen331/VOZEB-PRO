@@ -2,11 +2,11 @@
 
 import type { PointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Aperture, ImagePlus } from "lucide-react";
+import { Aperture, ArrowLeft, History, ImagePlus } from "lucide-react";
+import Link from "next/link";
 
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { cn } from "@/lib/utils";
-import { buildAnglePrompt } from "@/lib/angle/angle-presets";
 import { practiceApi, type PracticeSession } from "@/services/api/practice";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
 
@@ -24,14 +24,13 @@ import {
     createSampleImage,
     paintCapture,
     shotLabel,
-    toCanvasAngleParams,
     toSubjectAngle,
     wrapCameraAngle,
     type AngleMode,
     type BatchSize,
     type PresetKey,
 } from "./lib/angle-model";
-import { angleJobs, groupMultiAngleSessions, type MultiAngleRun, type MultiAngleShot } from "./lib/angle-history";
+import { createAngleShots, groupMultiAngleSessions, type MultiAngleRun, type MultiAngleShot } from "./lib/angle-history";
 import MultiAngleResults, { MultiAngleHistory } from "./multi-angle-results";
 import MultiAngleStage from "./multi-angle-stage";
 import OrbitWidget from "./orbit-widget";
@@ -103,6 +102,7 @@ export default function MultiAngleWorkbench() {
     const [dropActive, setDropActive] = useState(false);
     const [generating, setGenerating] = useState(false);
     const [shots, setShots] = useState<MultiAngleShot[]>([]);
+    const [resultRevision, setResultRevision] = useState(0);
     // 结果说明按「生成那一刻」的机位快照写，之后继续拖镜头不会改动已有结果的标注
     const [runMeta, setRunMeta] = useState<{ total: number; distance: number; wideAngle: boolean; cameraMode: boolean } | null>(null);
     const [runs, setRuns] = useState<MultiAngleRun[]>([]);
@@ -115,6 +115,8 @@ export default function MultiAngleWorkbench() {
     const viewportRef = useRef<HTMLDivElement | null>(null);
     const widgetRef = useRef<HTMLDivElement | null>(null);
     const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const historyDialogRef = useRef<HTMLDialogElement>(null);
+    const [historyOpen, setHistoryOpen] = useState(false);
     const workspaceRef = useRef<HTMLDivElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const dragRef = useRef<DragStart | null>(null);
@@ -188,7 +190,7 @@ export default function MultiAngleWorkbench() {
         };
     }, [image]);
 
-    // 中间预览台的实时取景。
+    // 操作台右上角的实时取景。
     useEffect(() => {
         const canvas = captureCanvasRef.current;
         if (!canvas) return;
@@ -397,10 +399,11 @@ export default function MultiAngleWorkbench() {
         setGenerating(true);
 
         const snap = { ...live.current, batch, preset, prompt, promptOn, batchId: crypto.randomUUID() };
-        const jobs = angleJobs(snap);
+        const jobs = createAngleShots(snap);
         const { d: distance, fisheye: wideAngle, mode: cameraMode } = snap;
 
-        setShots(jobs.map((job) => ({ name: job.name, url: null, status: "queued" as const })));
+        setResultRevision((revision) => revision + 1);
+        setShots(jobs);
         setRunMeta({ total: jobs.length, distance, wideAngle, cameraMode: cameraMode === "camera" });
 
         const urls: string[] = [];
@@ -408,14 +411,12 @@ export default function MultiAngleWorkbench() {
             if (ac.signal.aborted || !aliveRef.current) break;
             setShots((prev) => prev.map((shot, i) => (i === index ? { ...shot, status: "running" as const } : shot)));
             try {
-                const angleParams = toCanvasAngleParams(job.h, job.p, distance, wideAngle, promptOn);
-                const anglePrompt = buildAnglePrompt({ ...angleParams, usePrompt: promptOn });
                 const { session } = await practiceApi.createSession({
                     module: "storyboard-image",
                     mode: "workflow",
                     title: `多角度练习 · ${job.name}`,
                     input: {
-                        prompt: [prompt.trim(), anglePrompt].filter(Boolean).join("，"),
+                        prompt: job.prompt.full,
                         workflowCode: "gamaimage",
                         multiAngle: { ...snap, shotIndex: index },
                     },
@@ -461,11 +462,11 @@ export default function MultiAngleWorkbench() {
             setBatch(snap.batch);
             setPromptOn(snap.promptOn);
             setPrompt(snap.prompt);
+            setResultRevision((revision) => revision + 1);
             setShots(run.shots);
             setRunMeta({ total: snap.batch, distance: snap.d, wideAngle: snap.fisheye, cameraMode: snap.mode === "camera" });
             setRestoredId(run.id);
             if (fileInputRef.current) fileInputRef.current.value = "";
-            window.requestAnimationFrame(() => workspaceRef.current?.scrollIntoView({ block: "start" }));
         },
         [image],
     );
@@ -505,130 +506,177 @@ export default function MultiAngleWorkbench() {
         <main className={cn(s.root, "h-full min-h-0 overflow-y-auto bg-[var(--gm-bg)]")}>
             <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={(event) => acceptFile(event.target.files?.[0])} />
 
-            <div className="gm-page px-4 py-6 sm:px-6 lg:px-8">
+            <div className={s.page}>
                 <header className={s.pageHead}>
                     <div>
-                        <h1>
-                            <span className={s.pageHeadIcon}>
-                                <Aperture size={20} />
-                            </span>
-                            多角度练习
-                        </h1>
+                        <div className={s.titleRow}>
+                            <h1>
+                                <span className={s.pageHeadIcon}>
+                                    <Aperture size={20} />
+                                </span>
+                                多角度练习
+                            </h1>
+                            <Link href="/practice" className={cn(s.btn, s.btnGhost, s.backLink)}>
+                                <ArrowLeft size={15} aria-hidden="true" /> 返回无限练习
+                            </Link>
+                        </div>
                         <p>上传一张主体图，拖动镜头环绕它。镜头移到哪个角度，取景窗就实时显示那个机位会拍到的画面。</p>
                     </div>
-                    {image ? (
-                        <div className={s.headActions}>
+                    <div className={s.headActions}>
+                        {image && (
                             <button type="button" className={cn(s.btn, s.btnGhost)} disabled={generating} onClick={clearImage}>
                                 重新选择图片
                             </button>
-                        </div>
-                    ) : null}
+                        )}
+                        <button
+                            type="button"
+                            className={cn(s.btn, s.btnGhost, s.openHistory)}
+                            aria-haspopup="dialog"
+                            aria-label="打开历史记录"
+                            onClick={() => {
+                                historyDialogRef.current?.showModal();
+                                setHistoryOpen(true);
+                            }}
+                        >
+                            <History size={15} />
+                            历史记录
+                        </button>
+                    </div>
                 </header>
 
-                {!image ? (
-                    <div className={s.uploadCard}>
-                        <div className={cn(s.dropzone, dropActive && s.dropzoneOver)} onClick={() => fileInputRef.current?.click()}>
-                            <div className={s.dzInner}>
-                                <div className={s.dzIcon}>
-                                    <ImagePlus size={26} />
+                <div className={s.workspace} ref={workspaceRef}>
+                    <section className={s.workCard} aria-labelledby="ma-controls-heading">
+                        <h2 id="ma-controls-heading">操作台</h2>
+                        <MultiAngleStage
+                            mode={mode}
+                            h={h}
+                            p={p}
+                            d={d}
+                            fisheye={fisheye}
+                            image={image}
+                            dragging={dragging}
+                            viewportRef={viewportRef}
+                            onPointerDown={handlePointerDown}
+                            onPointerMove={handlePointerMove}
+                            onPointerUp={handlePointerUp}
+                            emptyState={
+                                <div className={cn(s.dropzone, dropActive && s.dropzoneOver)} onClick={() => fileInputRef.current?.click()}>
+                                    <div className={s.dzInner}>
+                                        <div className={s.dzIcon}>
+                                            <ImagePlus size={26} />
+                                        </div>
+                                        <b>拖入或点击上传一张主体图片</b>
+                                        <span>支持 JPG / PNG / WebP · 也可以直接 Ctrl+V 粘贴截图</span>
+                                        <div className={s.dzActions}>
+                                            <button
+                                                type="button"
+                                                className={cn(s.btn, s.btnPrimary)}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    fileInputRef.current?.click();
+                                                }}
+                                            >
+                                                选择图片
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={cn(s.btn, s.btnGhost)}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    chooseSample();
+                                                }}
+                                            >
+                                                用示例图试试
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
-                                <b>拖入或点击上传一张主体图片</b>
-                                <span>
-                                    支持 JPG / PNG / WebP · 也可以直接 Ctrl+V 粘贴截图
-                                    <br />
-                                    上传后在环形轨迹上拖动镜头选择视角
-                                </span>
-                                <div className={s.dzActions}>
-                                    <button
-                                        type="button"
-                                        className={cn(s.btn, s.btnPrimary)}
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            fileInputRef.current?.click();
-                                        }}
-                                    >
-                                        选择图片
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={cn(s.btn, s.btnGhost)}
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            chooseSample();
-                                        }}
-                                    >
-                                        用示例图试试
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    <div className={s.workspace} ref={workspaceRef}>
-                        <section className={s.workCard} aria-labelledby="ma-controls-heading">
-                            <h2 id="ma-controls-heading">操作台</h2>
-                            <MultiAngleStage mode={mode} h={h} p={p} d={d} fisheye={fisheye} image={image} dragging={dragging} viewportRef={viewportRef} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}>
-                                <OrbitWidget
-                                    mode={mode}
-                                    h={h}
-                                    p={p}
-                                    d={d}
-                                    fisheye={fisheye}
-                                    image={image}
-                                    imageEl={imageEl}
-                                    thumb={thumb}
-                                    widgetRef={widgetRef}
-                                    onPointerDown={handlePointerDown}
-                                    onPointerMove={handlePointerMove}
-                                    onPointerUp={handlePointerUp}
-                                />
-                            </MultiAngleStage>
-
-                            <AngleParamsPanel
+                            }
+                        >
+                            <OrbitWidget
                                 mode={mode}
                                 h={h}
                                 p={p}
                                 d={d}
                                 fisheye={fisheye}
-                                preset={preset}
-                                batch={batch}
-                                promptOn={promptOn}
-                                prompt={prompt}
-                                ready={!!uploadedImage && !!imageEl && !imageError && !uploading}
-                                uploading={uploading}
-                                costLabel={batch === 1 ? "1 个机位" : `${BATCH_ANGLES[batch].length} 个机位`}
-                                generating={generating}
-                                onModeChange={handleMode}
-                                onPresetChange={handlePreset}
-                                onAngleChange={handleSlider}
-                                onBatchChange={setBatch}
-                                onPromptToggle={() => setPromptOn((value) => !value)}
-                                onPromptChange={setPrompt}
-                                onReset={resetParams}
-                                onGenerate={() => void generate()}
+                                image={image}
+                                imageEl={imageEl}
+                                thumb={thumb}
+                                widgetRef={widgetRef}
+                                onPointerDown={handlePointerDown}
+                                onPointerMove={handlePointerMove}
+                                onPointerUp={handlePointerUp}
                             />
-                        </section>
-                        <section className={s.workCard} aria-labelledby="ma-preview-heading">
-                            <h2 id="ma-preview-heading">预览台</h2>
                             <div className={s.capturePreview}>
-                                <canvas ref={captureCanvasRef} width={384} height={384} aria-label="当前机位的实时取景示意" />
+                                <canvas ref={captureCanvasRef} width={192} height={192} role="img" aria-label="当前机位的实时取景示意" />
+                                <span>当前取景</span>
                             </div>
-                            <p className={s.hintLine}>{imageError ? "原主体图已不可用，请重新选择图片。" : "当前取景 · 实时构图示意，不是 AI 生成结果"}</p>
-                        </section>
-                        <MultiAngleResults shots={shots} summary={summaryText} historical={!!restoredId} generating={generating} onDownload={download} onDownloadAll={downloadAll} />
-                    </div>
-                )}
-                <MultiAngleHistory
-                    runs={runs}
-                    selectedId={restoredId}
-                    disabled={generating}
-                    loading={historyLoading}
-                    error={historyError}
-                    hasMore={historyHasMore}
-                    onRestore={restoreRun}
-                    onRefresh={() => void loadHistory(1)}
-                    onLoadMore={() => void loadHistory(historyPage + 1)}
-                />
+                        </MultiAngleStage>
+                        {imageError && (
+                            <p className={s.hintLine} role="alert">
+                                原主体图已不可用，请重新选择图片。
+                            </p>
+                        )}
+
+                        <AngleParamsPanel
+                            mode={mode}
+                            h={h}
+                            p={p}
+                            d={d}
+                            fisheye={fisheye}
+                            preset={preset}
+                            batch={batch}
+                            promptOn={promptOn}
+                            prompt={prompt}
+                            ready={!!uploadedImage && !!imageEl && !imageError && !uploading}
+                            uploading={uploading}
+                            costLabel={batch === 1 ? "1 个机位" : `${BATCH_ANGLES[batch].length} 个机位`}
+                            generating={generating}
+                            onModeChange={handleMode}
+                            onPresetChange={handlePreset}
+                            onAngleChange={handleSlider}
+                            onBatchChange={setBatch}
+                            onPromptToggle={() => setPromptOn((value) => !value)}
+                            onPromptChange={setPrompt}
+                            onReset={resetParams}
+                            onGenerate={() => void generate()}
+                        />
+                    </section>
+                    <MultiAngleResults key={resultRevision} shots={shots} summary={summaryText} historical={!!restoredId} generating={generating} onDownload={download} onDownloadAll={downloadAll} />
+                    <aside className={s.historyRail}>
+                        <MultiAngleHistory
+                            runs={runs}
+                            selectedId={restoredId}
+                            disabled={generating}
+                            loading={historyLoading}
+                            error={historyError}
+                            hasMore={historyHasMore}
+                            onRestore={restoreRun}
+                            onRefresh={() => void loadHistory(1)}
+                            onLoadMore={() => void loadHistory(historyPage + 1)}
+                        />
+                    </aside>
+                </div>
+                <dialog ref={historyDialogRef} className={s.historyDialog} aria-label="历史记录" onClose={() => setHistoryOpen(false)}>
+                    {historyOpen && (
+                        <MultiAngleHistory
+                            runs={runs}
+                            selectedId={restoredId}
+                            disabled={generating}
+                            loading={historyLoading}
+                            error={historyError}
+                            hasMore={historyHasMore}
+                            onClose={() => historyDialogRef.current?.close()}
+                            onRestore={(run) => {
+                                historyDialogRef.current?.close();
+                                restoreRun(run);
+                                window.requestAnimationFrame(() => workspaceRef.current?.scrollIntoView({ block: "start" }));
+                            }}
+                            onRefresh={() => void loadHistory(1)}
+                            onLoadMore={() => void loadHistory(historyPage + 1)}
+                        />
+                    )}
+                </dialog>
             </div>
         </main>
     );

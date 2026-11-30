@@ -52,6 +52,24 @@
     color: var(--gm-text);
 }
 
+.titleRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.backLink {
+    height: 34px;
+    padding-inline: 12px;
+    text-decoration: none;
+}
+
+.backLink:focus-visible {
+    outline: 2px solid var(--gm-blue);
+    outline-offset: 2px;
+}
+
 .pageHeadIcon {
     width: 38px;
     height: 38px;
@@ -126,22 +144,14 @@
 
 /* ─── 上传 ─── */
 
-.uploadCard {
-    background: var(--gm-surface);
-    border: 1px solid var(--gm-border);
-    border-radius: var(--gm-radius-xl);
-    padding: 18px;
-    box-shadow: var(--gm-shadow);
-}
-
 .dropzone {
-    position: relative;
-    border-radius: var(--gm-radius-lg);
-    overflow: hidden;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: auto;
     border: 1.5px dashed var(--gm-border-strong);
-    min-height: 300px;
     display: grid;
-    place-items: center;
+    place-items: safe center;
     cursor: pointer;
     transition:
         border-color 0.2s,
@@ -157,20 +167,19 @@
 
 .dzInner {
     text-align: center;
-    padding: 40px;
+    padding: 8px;
     pointer-events: none;
 }
 
 .dzIcon {
-    width: 64px;
-    height: 64px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
-    margin: 0 auto 16px;
+    margin: 0 auto 5px;
     display: grid;
     place-items: center;
     color: var(--gm-blue-text);
     background: var(--gm-accent-soft);
-    animation: bob 4s var(--gm-ease) infinite;
 }
 
 .dzInner b {
@@ -181,14 +190,14 @@
 
 .dzInner span {
     display: block;
-    margin-top: 7px;
+    margin-top: 3px;
     font-size: 12.5px;
     color: var(--gm-text-3);
     line-height: 1.6;
 }
 
 .dzActions {
-    margin-top: 16px;
+    margin-top: 5px;
     display: flex;
     gap: 10px;
     justify-content: center;
@@ -201,22 +210,19 @@
     padding: 0 15px;
 }
 
-@keyframes bob {
-    0%,
-    100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-6px);
-    }
-}
-
 /* ─── 工作区 ─── */
+
+.page {
+    width: 100%;
+    padding: 16px clamp(12px, 2vw, 30px);
+}
 
 .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    scroll-margin-top: 114px;
     animation: rise 0.5s var(--gm-ease);
 }
 
@@ -291,9 +297,10 @@
     position: relative;
     background: var(--ma-stage-bg);
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     perspective: 1200px;
-    min-height: 220px;
+    height: 300px;
     cursor: grab;
     touch-action: none;
 }
@@ -380,6 +387,7 @@
     width: 300px;
     height: 300px;
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     z-index: 1;
     transform-style: preserve-3d;
@@ -407,18 +415,26 @@
 
 /* 取景窗：模拟当前机位拍到的画面 */
 .capturePreview {
-    width: 100%;
-    aspect-ratio: 1;
-    border-radius: var(--gm-radius);
-    overflow: hidden;
-    border: 1px solid var(--gm-border);
-    background: var(--ma-stage-bg);
+    position: absolute;
+    inset: 10px 10px auto auto;
+    z-index: 4;
+    width: clamp(58px, 8vw, 88px);
+    display: grid;
+    gap: 4px;
+    justify-items: center;
+    color: var(--gm-text-3);
+    font-size: 11px;
+    pointer-events: none;
 }
 
 .capturePreview canvas {
     width: 100%;
-    height: 100%;
+    aspect-ratio: 1;
     display: block;
+    border-radius: 50%;
+    border: 2px solid var(--gm-surface);
+    background: var(--ma-stage-bg);
+    box-shadow: var(--gm-shadow);
 }
 
 .hintLine {
@@ -552,6 +568,16 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+}
+
+.panelSettings {
+    display: grid;
+    align-content: start;
+    gap: inherit;
+}
+
+.batchTitle {
+    margin-bottom: 10px;
 }
 
 .panel h3 {
@@ -858,14 +884,139 @@
     margin-top: 3px;
 }
 
-.film {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+.deck {
+    position: relative;
+    isolation: isolate;
+    margin: 0 0 12px;
 }
 
-.filmSingle {
-    grid-template-columns: minmax(0, 1fr);
+.deckStack {
+    margin: 6px 8px 20px 0;
+}
+
+.deckStack::before,
+.deckStack::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--gm-surface-2);
+    border: 1px solid var(--gm-border);
+    border-radius: var(--gm-radius-lg);
+    transform: translate(4px, 4px);
+}
+
+.deckStack::after {
+    z-index: -2;
+    transform: translate(8px, 8px);
+}
+
+.root .cardArrow {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--gm-border);
+    background: var(--gm-surface);
+    color: var(--gm-text);
+    box-shadow: var(--gm-shadow);
+}
+
+.root .cardArrow:hover {
+    color: var(--gm-blue);
+}
+.cardPrev {
+    left: 10px;
+}
+.cardNext {
+    right: 10px;
+}
+.cardFromLeft {
+    --ma-card-offset: -12px;
+}
+.cardFromRight {
+    --ma-card-offset: 12px;
+}
+
+@keyframes cardIn {
+    from {
+        opacity: 0.45;
+        transform: translateX(var(--ma-card-offset));
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.cardChoices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.root .cardChoices button {
+    padding: 5px 9px;
+    border: 1px solid var(--gm-border);
+    border-radius: 9px;
+    font-size: 12px;
+}
+.root .cardChoices button[aria-pressed="true"] {
+    color: var(--gm-blue);
+    background: var(--gm-accent-soft);
+}
+.root .cardArrow:focus-visible,
+.root .cardChoices button:focus-visible {
+    outline: 2px solid var(--gm-blue);
+    outline-offset: 2px;
+}
+
+.promptCard {
+    margin-top: 14px;
+    padding: 12px;
+    background: var(--gm-surface-2);
+    border: 1px solid var(--gm-border);
+    border-radius: var(--gm-radius);
+    overflow-wrap: anywhere;
+}
+.promptCard h3 {
+    font-size: 14px;
+    font-weight: 700;
+}
+.promptCard dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0 0 10px;
+}
+.promptCard dl div {
+    padding: 7px;
+    border: 1px solid var(--gm-border);
+    border-radius: 8px;
+    background: var(--gm-surface);
+}
+.promptCard dt {
+    color: var(--gm-text-3);
+    font-size: 11px;
+}
+.promptCard dd {
+    margin: 4px 0 0;
+    font-size: 12px;
+    font-weight: 650;
+}
+.promptCard p,
+.promptCard details {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+}
+.promptCard summary {
+    cursor: pointer;
+    color: var(--gm-blue);
 }
 
 .resultsEmpty {
@@ -884,31 +1035,32 @@
 
 .shot {
     position: relative;
+    width: 100%;
     border-radius: var(--gm-radius-lg);
     overflow: hidden;
     aspect-ratio: 4 / 3;
     background: var(--gm-surface-2);
     border: 1px solid var(--gm-border);
-    transition:
-        transform 0.25s var(--gm-ease),
-        box-shadow 0.25s var(--gm-ease);
-}
-
-.shot:hover {
-    transform: translateY(-3px);
     box-shadow: var(--gm-shadow);
+    animation: cardIn 0.22s var(--gm-ease);
 }
 
 .shot img {
+    position: absolute;
+    inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: contain;
+    object-position: center;
 }
 
-.shotLabel {
+.shotLabel,
+.shotCounter {
     position: absolute;
+    z-index: 1;
     left: 10px;
-    top: 10px;
+    bottom: 10px;
     font-size: 10.5px;
     font-weight: 650;
     color: #fff;
@@ -920,7 +1072,13 @@
     border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
-.shotDownload {
+.shotCounter {
+    top: 10px;
+    bottom: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.root .shotDownload {
     position: absolute;
     inset: auto 8px 8px auto;
     display: grid;
@@ -960,8 +1118,219 @@
     }
 }
 
+.historyRail,
+.root .openHistory {
+    display: none;
+}
+
 .history {
-    margin-top: 24px;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--gm-border);
+    border-radius: var(--gm-radius-lg);
+    background: var(--gm-surface);
+    box-shadow: var(--gm-shadow);
+}
+
+.historyActions {
+    display: flex;
+    gap: 4px;
+}
+.root .historyActions button {
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    justify-content: center;
+}
+.historyContent {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 2px;
+}
+.historyDialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    max-width: min(calc(100% - 24px), 440px);
+    width: 100%;
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    border: 0;
+    border-radius: var(--gm-radius-lg);
+    color: var(--gm-text);
+    background: var(--gm-surface);
+}
+.historyDialog::backdrop {
+    background: rgb(10 22 43 / 55%);
+}
+.historyDialog .history {
+    max-height: calc(100dvh - 32px);
+}
+
+@media (width < 1100px) {
+    .root .openHistory {
+        display: inline-flex;
+    }
+    .pageHead {
+        position: sticky;
+        z-index: 5;
+        top: 0;
+        background: var(--gm-bg);
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+    }
+}
+
+@media (width >= 1100px) {
+    .page {
+        height: 100%;
+        min-height: 470px;
+        display: flex;
+        flex-direction: column;
+    }
+    .pageHead {
+        flex: none;
+        margin-bottom: 12px;
+    }
+    .workspace {
+        flex: 1;
+        min-height: 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(184px, 0.5fr);
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .workCard,
+    .results,
+    .historyRail {
+        min-height: 0;
+    }
+    .historyRail {
+        display: flex;
+        min-width: 0;
+    }
+    .historyRail .history {
+        width: 100%;
+    }
+    .historyRail .historyGrid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+    .historyRail .histItem {
+        padding: 8px;
+    }
+    .historyRail .histThumbs {
+        min-height: 36px;
+    }
+    .historyRail .histThumbs img {
+        height: 36px;
+    }
+    .workCard {
+        display: flex;
+        flex-direction: column;
+        padding: 12px;
+        overflow: hidden;
+    }
+    .workCard > h2 {
+        margin-bottom: 6px;
+    }
+    .stageCard {
+        flex: none;
+        margin-bottom: 8px;
+    }
+    .stageTop {
+        margin-bottom: 6px;
+        gap: 4px;
+    }
+    .viewport {
+        height: clamp(112px, 26dvh, 224px);
+        min-height: 0;
+    }
+    .sceneCenter {
+        width: 190px;
+        height: 100px;
+    }
+    .subjectPlane {
+        width: clamp(112px, 20dvh, 168px);
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
+    .cube {
+        scale: 0.52;
+        height: 100px;
+    }
+    .orbitWidget {
+        left: 6px;
+        bottom: 5px;
+        transform: scale(0.58);
+        transform-origin: left bottom;
+    }
+    .capturePreview {
+        width: clamp(46px, 8dvh, 70px);
+    }
+    .hintLine {
+        margin-top: 5px;
+    }
+    .panel {
+        flex: 1;
+        min-height: 0;
+        padding: 8px;
+        gap: 7px;
+        box-shadow: none;
+    }
+    .panelSettings {
+        overflow: auto;
+        min-height: 0;
+        flex: 1;
+        padding: 2px;
+        overscroll-behavior: contain;
+    }
+    .panelActions {
+        flex: none;
+        padding: 5px 2px 0;
+        border-top: 1px solid var(--gm-border);
+    }
+    .modeSeg button {
+        height: 27px;
+    }
+    .presetTabs {
+        margin-top: 4px;
+        gap: 4px;
+    }
+    .root .ptab {
+        padding: 3px 7px;
+    }
+    .sliders {
+        gap: 5px;
+    }
+    .batchTitle {
+        margin-bottom: 4px;
+    }
+    .root .batch {
+        padding: 4px 3px;
+    }
+    .promptBox textarea {
+        min-height: 52px;
+        padding: 6px 8px;
+    }
+    .results {
+        padding: 12px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        display: flex;
+        flex-direction: column;
+    }
+    .results > * {
+        flex-shrink: 0;
+    }
+    .resultsEmpty {
+        flex: 1;
+    }
+    .shot {
+        max-height: clamp(132px, 35dvh, 316px);
+    }
 }
 
 .historyGrid {
@@ -1042,16 +1411,6 @@
 
 /* ─── 响应式 ─── */
 
-@media (max-width: 1150px) {
-    .workspace {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .capturePreview {
-        max-width: 480px;
-        margin-inline: auto;
-    }
-}
-
 @media (max-width: 700px) {
     .orbitWidget {
         transform: scale(0.86);
@@ -1078,6 +1437,9 @@
     .cubeBottom {
         transform: none;
         display: none;
+    }
+    .viewport {
+        height: 240px;
     }
     .sceneCenter {
         width: 240px;

@@ -28,7 +28,16 @@ describe("standalone practice image tools", () => {
         const source = await readFile(sourcePath, "utf8");
         expect(source).toContain("setError(messageText)");
         expect(source).toContain("setResult(completed)");
-        expect(source).toContain("JSON.stringify({ toolId, ...diagnostic");
+        expect(source).toContain("JSON.stringify({ toolId, ...resultDiagnostic");
         expect(source).toContain("run(retryPrompt || undefined)");
+    });
+
+    it("validates expression instructions instead of the hidden local edit field", async () => {
+        const source = await readFile(sourcePath, "utf8");
+        expect(source).toContain("if (expressionTool && (!expressionSelection || saving)) return;");
+        expect(source).toContain('toolId === "local-edit" && !prompt.trim()');
+        expect(source).toContain("setExpressionSelection(readExpressionSelection(payload))");
+        expect(source).toContain("expression: attempt.selection");
+        expect(source).not.toContain('toolId !== "reverse-prompt" && !prompt.trim()');
     });
 });

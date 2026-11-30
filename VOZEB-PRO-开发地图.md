@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-11-26，`codex/work-presentation` 分支。当前源码包含 78 个 `page.tsx` 页面入口、448 个 API Route 文件和 147 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-11-30，`codex/work-presentation` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -374,7 +374,7 @@ flowchart LR
 
 ### 多角度练习工作台与历史（2026-11-26）
 
-- `/practice/multi-angle`：桌面侧重操作、实时取景和出图三栏；无论是否有主体图，历史都在下方。
+- `/practice/multi-angle`：桌面首屏为等大的操作台和结果区，加独立滚动的右侧历史栏。实时取景位于操作画面右上角，结果卡内箭头切换图片与下方提示词。未上传时仍展示工作台，上传和示例入口置于左侧主体画面内；历史仍在右侧，窄屏通过顶部入口打开历史。
 - `/api/practice/sessions?history=multi-angle`：按学校和用户查询完整批次，使用 `practice_sessions.input_json.multiAngle` 存储界面快照，不进入生成请求。查看历史不会发起生成。
 
 ### 无限练习工作台（2026-09-08）
@@ -413,3 +413,13 @@ flowchart LR
 ## 2026-09-12 练习字段传递修复
 
 练习 Session 创建及重试向生成任务传递服务端 schoolId；项目 Identity / 列表查询支持 schoolId，保留旧 owner 项目。Schema 仅幂等新增 canvas_projects、drama_projects 的可空学校字段。详细边界见 `docs/incidents/2026-09-12-staging-ci-repair.md`。
+
+### 局部编辑练习回看（2026-11-26）
+
+- `/practice/reverse-prompt` 在三栏工作台左栏提供历史抽屉入口。历史通过 `GET /api/practice/reverse-prompt/history` 和 `GET /api/practice/reverse-prompt/history/[id]` 按学校/账号只读查询；`practice_reverse_prompt_history` 和 `generation_tasks` 终态触发器保存分析与最近成功试生成快照，媒体保留与删除纳入既有素材引用流程。试生成请求仍只发文字。
+- 五项独立 AI 练习由服务端标记用途，按视觉输入、文生图、参考图编辑或原生蒙版能力从无限练习池随机路由，AI 扩图另校验比例与分辨率。多角度首次生成和会话重试共用该规则，短剧工作流保持独立。
+- `/practice/local-edit` 通过 `GET /api/practice/image-tools` 获取当前学校内本人最近 5 条成功的局部编辑，沿用生成任务保留周期；查询在截取前筛选练习档案、工具、学校、所有者、状态和过期时间。
+- `/practice/expression-reference` 通过 `GET /api/practice/image-tools?history=expression-reference` 读取当前学校内本人的表情练习快照，复用生成任务保留周期；提交由服务端根据已验证的框选和情绪设置组装业务提示词。
+- `/practice/ai-outpainting` 替换练习首页超分卡片（保留旧超分页面），用 `/api/practice/image-tools` 提交蒙版扩图与查阅本人当前学校的历史；结构化提示词与任务使用同一份指令，扩图成品在图片任务落盘前恢复原图区域。
+- `practice-local-edit-learning.tsx` 展示历史、选区与教学提示词；工作台按任务绑定原图、蒙版和成品。查看历史、填回提示词或恢复设置都不会自动发起生成或写入素材库。
+- 局部编辑宽屏按输入、结果、历史三栏排列；窄屏历史移到结果下方，始终独立于输入草稿。
