@@ -588,6 +588,16 @@ describe("standalone practice image tools", () => {
         practiceDefaultModels: { visionModel: "practice-vision", imageModel: "practice-edit", textModel: "", videoModel: "", audioModel: "" },
     } satisfies Pick<AuthSettings, "logicalModels" | "systemChannels" | "practiceDefaultModels">;
 
+    it("prefers the enabled exercise vision binding over a plain text candidate", () => {
+        const plain = { ...settings.logicalModels[0], id: "plain", bindings: [{ id: "plain", channelId: "plain", upstreamModel: "plain-text", enabled: true, priority: 1 }] };
+        const configured = { ...settings, logicalModels: [...settings.logicalModels, plain], systemChannels: [...settings.systemChannels, channel("plain", "plain-text", "open-source-practice", { protocol: "newapi" })] };
+        const candidates = resolvePracticeCanvasPoolCandidates(configured, "text", "", true);
+        expect(candidates.map((item) => item.channelId)).toEqual(["vision-practice"]);
+        expect(candidates[0]?.capabilityProfile?.supportsImageInput).toBe(true);
+        const excluded = { ...configured, practiceModelPool: { pools: { vision: { "vision-model": false }, text: { "vision-model": false } } } };
+        expect(resolvePracticeCanvasPoolCandidates(excluded, "text", "", true).map((item) => item.channelId)).toEqual(["plain"]);
+    });
+
     it("uses the configured practice vision binding without touching production traffic", () => {
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "practice-vision", context).map((item) => item.channelId)).toEqual(["vision-practice"]);
