@@ -483,6 +483,7 @@ describe("practice canvas model pool", () => {
         const settings = { logicalModels, systemChannels: channels, practiceModelPool: { pools: { vision: { "disabled-vision": false } } } };
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "gamatext", context).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
+        expect(resolvePracticeCanvasPoolCandidates(settings, "text", "", true).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
         expect(resolvePracticeGenerationCandidates({ ...settings, systemChannels: channels.slice(1) }, "text", "gamatext", context)).toEqual([]);
     });
 

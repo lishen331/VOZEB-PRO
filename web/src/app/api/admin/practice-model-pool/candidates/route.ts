@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthSettings } from "@/lib/auth/store";
 import { getCurrentUser } from "@/lib/auth/session";
 import { rawModelName } from "@/lib/server/generation-channel";
-import { channelModelCapability, channelUsableForSurface, resolveLogicalModelCapabilityProfile } from "@/lib/model-routing-config";
-import { practicePoolIncludes, channelModelBoundForPractice } from "@/lib/server/runninghub-workflow-runtime";
+import { channelModelCapability, channelUsableForSurface } from "@/lib/model-routing-config";
+import { practicePoolIncludes, channelModelBoundForPractice, resolvePracticeVisionCapabilityProfile } from "@/lib/server/runninghub-workflow-runtime";
 import type { LogicalModelCapability, PracticePoolKind } from "@/lib/auth/store-types";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
                 continue;
             }
             const capability = channelModelCapability(channel, model);
-            const supportsImageInput = resolveLogicalModelCapabilityProfile({}, capability === "text" ? "text" : capability, channel, modelName)?.supportsImageInput === true;
+            const supportsImageInput = capability === "text" && Boolean(resolvePracticeVisionCapabilityProfile(settings.logicalModels, channel, modelName));
 
             const kinds: PracticePoolKind[] = [capability as PracticePoolKind];
             if (capability === "text" && supportsImageInput) kinds.push("vision");
