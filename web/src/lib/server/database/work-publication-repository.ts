@@ -21,6 +21,11 @@ export type WorkPublicationSourceSummaryRecord = {
     updatedAt: string;
 };
 
+const protectedDraftVersions = `EXISTS (
+    SELECT 1 FROM published_work_versions version
+    WHERE version.work_id = work.id AND version.moderation_status IN ('pending', 'approved', 'taken_down')
+)`;
+
 export class WorkPublicationRepository {
     constructor(private readonly db: QueryExecutor) {}
 
@@ -107,7 +112,7 @@ export class WorkPublicationRepository {
                  preview.mime_type AS current_preview_mime_type, preview.role AS current_preview_role,
                  preview.sort_order AS current_preview_sort_order, preview.metadata AS current_preview_metadata,
                  preview.created_at AS current_preview_created_at,
-                 eligibility.can_delete AS admin_can_delete, count(*) OVER() AS total_count
+                 eligibility.can_delete AS admin_can_delete, eligibility.can_delete_draft AS admin_can_delete_draft, count(*) OVER() AS total_count
              FROM published_works work
              JOIN users owner ON owner.id = work.owner_user_id
              LEFT JOIN published_work_versions current_version ON current_version.id = work.current_version_id
@@ -121,7 +126,10 @@ export class WorkPublicationRepository {
              LEFT JOIN LATERAL (
                  SELECT work.published_version_id IS NULL AND (work.lifecycle_status = 'revoked' OR EXISTS (
                      SELECT 1 FROM published_work_versions version WHERE version.work_id = work.id AND version.moderation_status = 'taken_down'
-                 )) AS can_delete
+                 )) AS can_delete,
+                 CASE WHEN work.publication_origin = 'official' AND work.lifecycle_status = 'active'
+                     AND work.published_version_id IS NULL AND current_version.moderation_status = 'draft'
+                 THEN NOT ${protectedDraftVersions} ELSE false END AS can_delete_draft
              ) eligibility ON $10::boolean
              WHERE ($1::text IS NULL OR work.owner_user_id = $1)
                AND ($2::text IS NULL OR current_version.moderation_status = $2)
@@ -152,7 +160,7 @@ export class WorkPublicationRepository {
             ],
         );
         return pageResult(
-            result.rows.map((row) => ({ ...mapPublishedWorkSummary(row), ...(input.adminView ? { adminCanDelete: row.admin_can_delete === true } : {}) })),
+            result.rows.map((row) => ({ ...mapPublishedWorkSummary(row), ...(input.adminView ? { adminCanDelete: row.admin_can_delete === true, adminCanDeleteDraft: row.admin_can_delete_draft === true } : {}) })),
             numberValue(result.rows[0]?.total_count),
             page,
             pageSize,
@@ -387,6 +395,11 @@ export class WorkPublicationRepository {
 
     async hasTakenDownVersion(workId: string) {
         const result = await this.db.query("SELECT EXISTS (SELECT 1 FROM published_work_versions WHERE work_id = $1 AND moderation_status = 'taken_down') AS present", [workId]);
+        return result.rows[0]?.present === true;
+    }
+
+    async hasProtectedDraftVersion(workId: string) {
+        const result = await this.db.query(`SELECT ${protectedDraftVersions} AS present FROM published_works work WHERE work.id = $1`, [workId]);
         return result.rows[0]?.present === true;
     }
 

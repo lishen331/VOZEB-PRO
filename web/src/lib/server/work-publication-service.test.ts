@@ -114,6 +114,7 @@ describe("work publication service", () => {
                 return state.work;
             }),
             hasTakenDownVersion: vi.fn(async () => false),
+            hasProtectedDraftVersion: vi.fn(async () => false),
             deleteWorkCompletely: vi.fn(async () => "work-one"),
             getPublicWork: vi.fn(),
         };
@@ -475,6 +476,33 @@ describe("work publication service", () => {
 
         await expect(relistWorkPublication("user-one", "work-one")).rejects.toMatchObject({ status: 409, message: "该作品需要重新审核后才能上架" });
         expect(workPublications.relistWork).not.toHaveBeenCalled();
+    });
+
+    describe("administrator official draft deletion", () => {
+        const snapshot = { versionId: "version-one", versionUpdatedAt: now };
+
+        beforeEach(() => {
+            state.work = { id: "work-one", ownerUserId: "user-one", publicationOrigin: "official", lifecycleStatus: "active", currentVersionId: "version-one" };
+            state.version = { id: "version-one", workId: "work-one", moderationStatus: "draft", title: "官方草稿", updatedAt: now };
+        });
+
+        it("deletes a confirmed official draft under the work and version locks", async () => {
+            await expect(deleteWorkPublicationForAdmin("admin-one", "work-one", snapshot)).resolves.toMatchObject({ id: "work-one", publicationOrigin: "official" });
+            expect(workPublications.getWorkById).toHaveBeenCalledWith("work-one", undefined, true);
+            expect(workPublications.getVersionById).toHaveBeenCalledWith("version-one", true);
+            expect(workPublications.deleteWorkCompletely).toHaveBeenCalledWith("work-one");
+        });
+
+        it.each(["user submission", "modified version", "pending version", "published work", "other protected version"])("rejects %s", async (scenario) => {
+            if (scenario === "user submission") state.work!.publicationOrigin = "user_submission";
+            if (scenario === "modified version") state.version!.updatedAt = "2026-07-28T00:00:00.000Z";
+            if (scenario === "pending version") state.version!.moderationStatus = "pending";
+            if (scenario === "published work") state.work!.publishedVersionId = "version-two";
+            if (scenario === "other protected version") workPublications.hasProtectedDraftVersion.mockResolvedValueOnce(true);
+
+            await expect(deleteWorkPublicationForAdmin("admin-one", "work-one", snapshot)).rejects.toMatchObject({ status: 409 });
+            expect(workPublications.deleteWorkCompletely).not.toHaveBeenCalled();
+        });
     });
 
     it("requires administrators to take down a live work before permanently deleting it", async () => {

@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-11-30。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **450** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-01。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **450** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -162,7 +162,7 @@
 | GET | `/api/admin/work-cases` | 管理员 | [route.ts](web/src/app/api/admin/work-cases/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / 作品治理案件：查询 |
 | POST | `/api/admin/work-cases/[id]/resolve` | 管理员 | [route.ts](web/src/app/api/admin/work-cases/[id]/resolve/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / 作品治理案件 / 单项 / 处理：提交/执行 |
 | GET, POST | `/api/admin/works` | 管理员 | [route.ts](web/src/app/api/admin/works/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 按来源、置顶与展示调整状态组合查询作品并分页；创建官方草稿，批量导入按行携带幂等标识 |
-| DELETE, GET, PATCH | `/api/admin/works/[id]` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 读取官方作品当前版本、封面和有序媒体；更新官方草稿或永久删除已下架作品，批量删除校验确认时的作品更新时间 |
+| DELETE, GET, PATCH | `/api/admin/works/[id]` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 读取官方作品当前版本、封面和有序媒体；更新或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间 |
 | POST | `/api/admin/works/[id]/feature` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/feature/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / 精选：提交/执行 |
 | PATCH | `/api/admin/works/[id]/presentation` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/presentation/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 置顶或取消置顶；设置或恢复观看与点赞展示数，并记录调整原因及前后数值 |
 | POST | `/api/admin/works/[id]/publish` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/publish/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 发布官方作品的当前版本；分批发布额外验证预览时的版本更新时间 |

@@ -271,6 +271,50 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     }
 });
 
+test("从作品列表删除官方草稿，并保留媒体与分批发布选择规则", async ({ page, request }) => {
+    const title = `删除官方草稿-${randomUUID().slice(0, 8)}`;
+    const api = "/api/admin/works";
+    const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#6689ac" } })
+        .png()
+        .toBuffer();
+    const uploaded = await request.post(`${api}/media`, { multipart: { file: { name: `${title}.png`, mimeType: "image/png", buffer: png } } });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const { data: asset } = await uploaded.json();
+    const created = await request.post(api, { data: { title, category: "视觉设计", authorDisplay: "hidden", coverStorageKey: asset.storageKey, assetStorageKeys: [asset.storageKey] } });
+    expect(created.status(), await created.text()).toBe(201);
+    const {
+        data: { work },
+    } = await created.json();
+
+    await page.goto("/admin?section=works");
+    await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+    const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === api && url.searchParams.get("keyword") === title && response.ok();
+    });
+    await page.getByRole("textbox", { name: "搜索作品标题、用户、用户 ID 或作品链接" }).fill(title);
+    await filtered;
+    const openDelete = page.getByRole("button", { name: "删除", exact: true });
+    await openDelete.click();
+    const dialog = page.getByRole("dialog", { name: "删除官方草稿？" });
+    await expect(dialog).toContainText(title);
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(title, { exact: true }).filter({ visible: true })).toBeVisible();
+    await page.getByRole("checkbox", { name: "全选本页可操作作品", exact: true }).check();
+    await expect(page.getByRole("button", { name: /分批发布（\s*1\s*）/ })).toBeVisible();
+    await openDelete.click();
+    await dialog.getByRole("button", { name: "删除草稿", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: /分批发布（/ })).toHaveCount(0);
+    await expect(page.getByText(title, { exact: true }).filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "搜索作品标题、用户、用户 ID 或作品链接" })).toHaveValue(title);
+    expect((await request.get(`${api}/${work.id}`)).status()).toBe(404);
+    const media = await request.get(`${api}/media?keyword=${encodeURIComponent(title)}`);
+    expect(media.ok(), await media.text()).toBe(true);
+    expect((await media.json()).data.items).toEqual(expect.arrayContaining([expect.objectContaining({ storageKey: asset.storageKey })]));
+});
+
 test("按作品状态批量下架和永久删除，并处理并发上架", async ({ page, request }) => {
     const prefix = `批量管理-${randomUUID().slice(0, 8)}`;
     const api = "/api/admin/works";
@@ -377,7 +421,7 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     await expect(page.getByText(`${prefix}-精选`, { exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(page.getByText(`${prefix}-置顶`, { exact: true }).filter({ visible: true })).toBeVisible();
     const pinnedFilter = page.getByRole("switch", { name: "已置顶" });
-    const adjustedFilter = page.getByRole("switch", { name: "展示已调整" });
+    const adjustedFilter = page.getByRole("switch", { name: "已调整", exact: true });
     const selectAll = page.getByRole("checkbox", { name: "全选本页可操作作品" });
     const clearFilters = page.getByRole("button", { name: "清除筛选", exact: true });
     const displayFilters = page.getByRole("group", { name: "作品展示筛选" });
@@ -387,7 +431,7 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     await expect(clearFilters).toBeVisible();
     const [pinnedBounds, adjustedBounds, clearBounds, selectBounds] = await Promise.all([
         displayFilters.getByText("已置顶", { exact: true }).boundingBox(),
-        displayFilters.getByText("展示已调整", { exact: true }).boundingBox(),
+        displayFilters.getByText("已调整", { exact: true }).boundingBox(),
         clearFilters.boundingBox(),
         selectAll.boundingBox(),
     ]);
@@ -424,7 +468,23 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     const counts = workRow.getByRole("group", { name: "作品互动数据" });
     const adjustedMarker = counts.getByText("展示已调整", { exact: true });
     await expect(adjustedMarker).toHaveCount(0);
-    await workRow.getByRole("button", { name: "调整展示数据", exact: true }).click();
+    const adjustData = workRow.getByRole("button", { name: "调整数据", exact: true });
+    const expectLeadingIcon = () => expect(adjustData.locator("svg")).toBeVisible();
+    await expectLeadingIcon();
+    expect(
+        await adjustData.evaluate((button) => {
+            const icon = button.querySelector("svg")!.getBoundingClientRect();
+            const label = document.createRange();
+            const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                if (walker.currentNode.textContent?.trim() !== "调整数据") continue;
+                label.selectNodeContents(walker.currentNode);
+                return icon.right <= label.getBoundingClientRect().left;
+            }
+            return false;
+        }),
+    ).toBe(true);
+    await adjustData.click();
     const dialog = page.getByRole("dialog", { name: "调整展示数据" });
     await expect(dialog).toContainText("当前状态：未调整");
     await dialog.getByLabel(/观看展示数量/).fill("100");
@@ -531,7 +591,8 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     await expect(counts.filter({ hasText: "展示已调整" })).toContainText("观看 101");
     await page.getByRole("button", { name: "刷新", exact: true }).click();
     await expect(counts.filter({ hasText: "展示已调整" })).toContainText("观看 101");
-    await workRow.getByRole("button", { name: "查看展示调整", exact: true }).click();
+    await expectLeadingIcon();
+    await adjustData.click();
     await expect(dialog).toContainText("当前状态：已调整");
     await expect(dialog).toContainText("真实 1 · 当前展示 101 · 偏移 +100");
     await expect(dialog).toContainText("真实 0 · 当前展示 20 · 偏移 +20");
@@ -543,7 +604,7 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     await expect(adjustedMarker).toHaveCount(0);
     await expect(counts).toContainText("观看 1");
     await expect(counts).toContainText("点赞 0");
-    await expect(workRow.getByRole("button", { name: "调整展示数据", exact: true })).toBeVisible();
+    await expect(adjustData).toBeVisible();
     expect((await requestData(publicWork)).work).toMatchObject({ viewCount: 1, likeCount: 0 });
 
     await workRow.getByRole("button", { name: "取消置顶", exact: true }).click();

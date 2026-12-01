@@ -474,7 +474,7 @@ export async function deleteWorkPublicationForUser(userIdValue: unknown, workIdV
     });
 }
 
-export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, workIdValue: unknown, expectedUpdatedAt?: string) {
+export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, workIdValue: unknown, expected?: string | { versionId: string; versionUpdatedAt: string }) {
     await assertWorkPublicationReady();
     requiredId(adminUserIdValue, "管理员");
     const workId = requiredId(workIdValue, "作品");
@@ -482,11 +482,22 @@ export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, w
         const repos = createPostgresRepositories(client);
         const work = await repos.workPublications.getWorkById(workId, undefined, true);
         if (!work) throw new WorkPublicationServiceError("作品不存在", 404);
-        if (work.publishedVersionId) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
-        if (expectedUpdatedAt !== undefined && work.updatedAt !== expectedUpdatedAt) throw new WorkPublicationServiceError("已下架作品状态已变化，请刷新后重试", 409);
-        const deletable = work.lifecycleStatus === "revoked" || (await repos.workPublications.hasTakenDownVersion(work.id));
-        if (!deletable) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
-        const version = work.currentVersionId ? await repos.workPublications.getVersionById(work.currentVersionId) : null;
+        let version: PublishedWorkVersionRecord | null = null;
+        if (typeof expected === "object") {
+            if (work.publicationOrigin !== "official" || work.lifecycleStatus !== "active" || work.publishedVersionId || work.currentVersionId !== expected.versionId) {
+                throw new WorkPublicationServiceError("仅可删除尚未发布的官方草稿，请刷新后重试", 409);
+            }
+            version = await repos.workPublications.getVersionById(expected.versionId, true);
+            if (version?.workId !== work.id || version.moderationStatus !== "draft" || version.updatedAt !== expected.versionUpdatedAt || (await repos.workPublications.hasProtectedDraftVersion(work.id))) {
+                throw new WorkPublicationServiceError("草稿版本或状态已变化，请刷新后重试", 409);
+            }
+        } else {
+            if (work.publishedVersionId) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
+            if (expected !== undefined && work.updatedAt !== expected) throw new WorkPublicationServiceError("已下架作品状态已变化，请刷新后重试", 409);
+            const deletable = work.lifecycleStatus === "revoked" || (await repos.workPublications.hasTakenDownVersion(work.id));
+            if (!deletable) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
+            version = work.currentVersionId ? await repos.workPublications.getVersionById(work.currentVersionId) : null;
+        }
         if (!(await repos.workPublications.deleteWorkCompletely(work.id))) throw new WorkPublicationServiceError("作品删除失败，请刷新后重试", 409);
         return { id: work.id, title: version?.title || "", publicationOrigin: work.publicationOrigin };
     });
