@@ -127,6 +127,20 @@ describe("work publication service", () => {
         mocks.moderate.mockResolvedValue({ provider: "manual", signal: { riskLevel: "review", labels: [], summary: "review", checkedAt: now } });
     });
 
+    it("accepts a custom simulated nickname inside the platform publication workflow", async () => {
+        const result = await createOfficialWorkDraft("user-one", { title: "平台示例", presentationIdentity: "example", authorName: "  山海造物  ", assetStorageKeys: [ownedImage.storageKey] });
+        expect(result).toMatchObject({ publicationOrigin: "official", currentVersion: { presentationIdentity: "example", authorDisplay: "custom", authorName: "山海造物" } });
+    });
+
+    it("rejects unrecognized presentation modes and invalid simulated nicknames", async () => {
+        const input = { title: "平台示例", assetStorageKeys: [ownedImage.storageKey] };
+        await expect(createOfficialWorkDraft("user-one", { ...input, presentationIdentity: "user_submission" })).rejects.toMatchObject({ status: 400 });
+        for (const authorName of [undefined, " \t ", "山".repeat(81)]) {
+            await expect(createOfficialWorkDraft("user-one", { ...input, presentationIdentity: "example", authorName })).rejects.toMatchObject({ status: 400 });
+        }
+        expect(workPublications.createWork).not.toHaveBeenCalled();
+    });
+
     it("creates an official public media draft while allowing an empty prompt", async () => {
         const result = await createOfficialWorkDraft("user-one", { title: "官方案例", publicPrompt: "", assetStorageKeys: [ownedImage.storageKey], coverStorageKey: ownedImage.storageKey });
         expect(workPublications.createWork).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: "user-one", sourceType: "media", publicationOrigin: "official", sourceId: expect.stringMatching(/^official:/) }));
@@ -139,11 +153,24 @@ describe("work publication service", () => {
         const input = { title: "导入草稿", coverStorageKey: ownedImage.storageKey, assetStorageKeys: [ownedImage.storageKey], importKey: randomUUID() };
         const first = await createOfficialWorkDraft("user-one", input);
         state.version = { ...state.version, title: "运营已编辑" };
-        const retry = await createOfficialWorkDraft("user-one", input);
+        const retry = await createOfficialWorkDraft("user-one", { ...input, presentationIdentity: "official" });
         expect(retry.id).toBe(first.id);
         expect(retry.currentVersion?.title).toBe("运营已编辑");
         expect(workPublications.createWork).toHaveBeenCalledTimes(1);
         await expect(createOfficialWorkDraft("user-one", { ...input, title: "变化后的请求" })).rejects.toMatchObject({ status: 409 });
+    });
+
+    it("imports simulated users and treats the normalized nickname and identity as part of the retry contract", async () => {
+        workPublications.getWorkById.mockImplementation(async (id) => (state.work?.id === id ? state.work : undefined));
+        const input = { title: "模拟导入", coverStorageKey: ownedImage.storageKey, assetStorageKeys: [ownedImage.storageKey], importKey: randomUUID(), presentationIdentity: "example", authorName: " 山海造物 " };
+        const draft = await createOfficialWorkDraft("user-one", input);
+        expect(draft).toMatchObject({ publicationOrigin: "official", currentVersion: { presentationIdentity: "example", authorName: "山海造物", authorDisplay: "custom", moderationStatus: "draft" } });
+        expect(draft.publishedVersionId).toBeFalsy();
+        const retry = await createOfficialWorkDraft("user-one", { ...input, authorName: "山海造物", authorDisplay: "custom" });
+        expect(retry.id).toBe(draft.id);
+        await expect(createOfficialWorkDraft("user-one", { ...input, authorName: "改后的昵称" })).rejects.toMatchObject({ status: 409 });
+        await expect(createOfficialWorkDraft("user-one", { ...input, presentationIdentity: "official" })).rejects.toMatchObject({ status: 409 });
+        expect(workPublications.createWork).toHaveBeenCalledTimes(1);
     });
 
     it("rejects invalid permanent-media paths and audio for imported drafts", async () => {

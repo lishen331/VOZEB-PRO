@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import Papa from "papaparse";
 import sharp from "sharp";
@@ -145,16 +146,16 @@ test("从独立弹窗跨页多选媒体，并恢复作品封面与顺序", async
 });
 
 test("GBK 导入保留中文作品标题并匹配中文封面文件名", async ({ page }) => {
-    const header = "title,description,publicPrompt,category,tags,authorName,authorDisplay,coverFile,mediaFiles";
-    // GBK bytes for 春日海报,,,插画,,,custom,封面.png,封面.png
-    const row = Buffer.from("b4bac8d5baa3b1a82c2c2cb2e5bbad2c2c2c637573746f6d2cb7e2c3e62e706e672cb7e2c3e62e706e67", "hex");
+    const header = "title,description,publicPrompt,category,tags,presentationIdentity,authorName,authorDisplay,coverFile,mediaFiles";
+    // GBK bytes for 春日海报,,,插画,,,,custom,封面.png,封面.png
+    const row = Buffer.from("b4bac8d5baa3b1a82c2c2cb2e5bbad2c2c2c2c637573746f6d2cb7e2c3e62e706e672cb7e2c3e62e706e67", "hex");
     const manifest = Buffer.concat([Buffer.from(`${header}\r\n`), row]);
     const cover = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#6b80ca" } })
         .png()
         .toBuffer();
     await page.goto("/admin?section=works");
     await page.getByRole("button", { name: "批量导入草稿", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "批量导入官方作品草稿" });
+    const dialog = page.getByRole("dialog", { name: "批量导入作品草稿" });
     await dialog.getByLabel("上传 CSV 清单").setInputFiles({ name: "作品.csv", mimeType: "text/csv", buffer: manifest });
     const preview = dialog.getByTestId("official-work-import-row");
     await expect(preview.getByRole("heading", { name: "春日海报", exact: true })).toBeVisible();
@@ -171,6 +172,7 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     const title = `批量作品-${token}`;
     const titles = [`${title} 海报`, `${title} 影片`, `${title} 保留`];
     const api = "/api/admin/works";
+    const nickname = "山海造物";
     const coverName = `封面-${token}.png`;
     const works: Array<{ id: string; slug: string }> = [];
     const gallery = () => request.get(`/api/public/gallery?keyword=${encodeURIComponent(title)}`);
@@ -179,18 +181,43 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
     await page.getByRole("button", { name: "批量导入草稿", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "批量导入官方作品草稿" });
+    const dialog = page.getByRole("dialog", { name: "批量导入作品草稿" });
     const csv = Papa.unparse([
-        ["title", "description", "publicPrompt", "category", "tags", "authorName", "authorDisplay", "coverFile", "mediaFiles"],
-        [titles[0], "预览简介", "", "插画", "海报", "官方测试", "custom", coverName, coverName],
-        [titles[1], "", "", "视频", "短片", "", "hidden", coverName, "hero.mp4"],
-        [titles[2], "", "", "摄影", "", "官方测试", "custom", coverName, coverName],
+        ["title", "description", "publicPrompt", "category", "tags", "presentationIdentity", "authorName", "authorDisplay", "coverFile", "mediaFiles"],
+        [titles[0], "预览简介", "", "插画", "海报", "官方发布", "官方测试", "custom", coverName, coverName],
+        [titles[1], "", "", "视频", "短片", "模拟用户", "山".repeat(81), "hidden", coverName, "hero.mp4"],
+        [titles[2], "", "", "摄影", "", "未知身份", "官方测试", "custom", coverName, coverName],
     ]);
     const download = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "下载 CSV 模板" }).click();
-    expect((await download).suggestedFilename()).toBe("官方作品批量导入模板.csv");
+    const template = await download;
+    expect(template.suggestedFilename()).toBe("作品批量导入模板.csv");
+    const templateBytes = await readFile(await template.path());
+    const templateRows = Papa.parse<string[]>(templateBytes.toString("utf8"), { skipEmptyLines: true }).data;
+    expect(templateRows[0]).toHaveLength(10);
+    expect(templateRows[0].slice(5, 7)).toEqual(["presentationIdentity", "authorName"]);
+    expect(templateRows[4]).toContain("字段说明");
+    await expect(dialog.getByText("CSV 身份字段说明", { exact: true })).toHaveCount(0);
+    await dialog.getByLabel("上传 CSV 清单").setInputFiles({ name: "模板.csv", mimeType: "text/csv", buffer: templateBytes });
+    await expect(dialog.getByTestId("official-work-import-row")).toHaveCount(3);
     await dialog.getByLabel("上传 CSV 清单").setInputFiles({ name: "作品.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
     const videoRow = dialog.getByTestId("official-work-import-row").filter({ hasText: titles[1] });
+    await expect(videoRow.getByRole("alert")).toContainText(/第 3 行.*80/);
+    await videoRow.getByText("修改作品信息", { exact: true }).click();
+    const nicknameInput = videoRow.getByRole("textbox", { name: "模拟用户昵称" });
+    await nicknameInput.fill(" ");
+    await expect(videoRow.getByRole("alert")).toContainText(/第 3 行.*填写昵称/);
+    await nicknameInput.fill(nickname);
+    await expect(videoRow.getByRole("alert")).toContainText(/第 3 行.*不能隐藏署名/);
+    await videoRow.getByRole("button", { name: "改为显示昵称" }).click();
+    await expect(videoRow.getByText(`模拟用户 · ${nickname}`, { exact: true })).toBeVisible();
+    await videoRow.getByText("修改作品信息", { exact: true }).click();
+    const otherRow = dialog.getByTestId("official-work-import-row").filter({ hasText: titles[2] });
+    await expect(otherRow.getByRole("alert")).toContainText(/第 4 行.*发布展示身份/);
+    await otherRow.getByText("修改作品信息", { exact: true }).click();
+    await otherRow.getByRole("combobox", { name: "发布展示身份" }).click();
+    await page.getByRole("option", { name: "官方发布", exact: true }).click();
+    await otherRow.getByText("修改作品信息", { exact: true }).click();
     await expect(videoRow.getByRole("alert")).toContainText(coverName);
     const image = await sharp({ create: { width: 48, height: 32, channels: 3, background: "#6b80ca" } })
         .png()
@@ -219,6 +246,7 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
         expect(response.status(), await response.text()).toBe(201);
         const { data } = await response.json();
         expect(data.work.currentVersion.moderationStatus).toBe("draft");
+        if (input.title === titles[1]) expect(data.work.currentVersion).toMatchObject({ presentationIdentity: "example", authorName: nickname, authorDisplay: "custom" });
         expect(data.work.currentAssets.find((asset: { role: string }) => asset.role === "cover")?.storageKey).toBe(existingCover.storageKey);
         if (!works.some((work) => work.id === data.work.id)) {
             works.push(data.work);
@@ -242,8 +270,10 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     const failUrl = `**${api}/${works[1].id}/publish`;
     await page.route(failUrl, (route) => route.fulfill({ status: 409, json: { code: 409, msg: "请复核后再发布" } }));
     await page.getByRole("button", { name: /分批发布（\s*2\s*）/ }).click();
-    const confirm = page.getByRole("dialog", { name: "分批发布官方作品" });
+    const confirm = page.getByRole("dialog", { name: "分批发布作品" });
     await expect(confirm.getByText(titles[0], { exact: true })).toBeVisible();
+    await expect(confirm.getByText("官方发布 1 条，模拟用户 1 条", { exact: true })).toBeVisible();
+    await expect(confirm.getByText(`模拟用户 · ${nickname}`, { exact: true })).toBeVisible();
     await expect(confirm.getByText(titles[2], { exact: true })).toHaveCount(0);
     await confirm.getByRole("button", { name: "确认发布 2 条作品" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "请复核后再发布" })).toBeVisible();
@@ -261,7 +291,18 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     await page.goto(`/gallery?keyword=${encodeURIComponent(title)}&sort=latest`);
     for (const name of titles.slice(0, 2)) await expect(page.getByRole("button", { name: `查看作品：${name}`, exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `查看作品：${titles[2]}`, exact: true })).toHaveCount(0);
+    const simulated = page.getByRole("button", { name: `查看作品：${titles[1]}`, exact: true });
+    const simulatedCard = page.locator("article").filter({ has: simulated });
+    await expect(simulatedCard.getByText(nickname, { exact: true })).toBeVisible();
+    await expect(simulatedCard.getByText("官方", { exact: true })).toHaveCount(0);
+    await simulated.click();
+    const details = page.getByRole("complementary", { name: "作品详情" });
+    await expect(details.getByText(nickname, { exact: true })).toBeVisible();
+    await expect(details.getByText("平台示例", { exact: true })).toHaveCount(0);
     await page.goto(`/share/${works[1].slug}`);
+    const share = page.getByRole("complementary", { name: "作品信息" });
+    await expect(share.getByText(nickname, { exact: true })).toBeVisible();
+    await expect(share.getByText("平台示例", { exact: true })).toHaveCount(0);
     await expect(page.getByText(titles[1], { exact: true }).first()).toBeVisible();
     const detail = await request.get(`/api/public/works/${works[1].slug}`);
     expect(detail.status()).toBe(200);
@@ -269,6 +310,86 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
     for (const asset of data.work.assets) {
         expect((await request.get(`/api/public/works/${works[1].slug}/media/${asset.id}`)).ok()).toBe(true);
     }
+});
+
+test("模拟用户自填昵称按发布版本生效且公开页面无身份标签", async ({ page, request }) => {
+    const title = `身份测试-${randomUUID().slice(0, 8)}`;
+    const api = "/api/admin/works";
+    const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#768eb4" } })
+        .png()
+        .toBuffer();
+    const upload = await request.post(`${api}/media`, { multipart: { file: { name: `${title}.png`, mimeType: "image/png", buffer: png } } });
+    expect(upload.status(), await upload.text()).toBe(201);
+    const { data: asset } = await upload.json();
+    const created = await request.post(api, { data: { title, category: "视觉设计", authorName: "官方署名", coverStorageKey: asset.storageKey, assetStorageKeys: [asset.storageKey] } });
+    expect(created.status(), await created.text()).toBe(201);
+    const {
+        data: { work },
+    } = await created.json();
+    const first = await request.post(`${api}/${work.id}/publish`, { data: { versionId: work.currentVersion.id } });
+    expect(first.ok(), await first.text()).toBe(true);
+    const gallery = `/gallery?keyword=${encodeURIComponent(title)}`;
+    const openWork = page.getByRole("button", { name: `查看作品：${title}`, exact: true });
+    const card = page.locator("article").filter({ has: openWork });
+    await page.goto(gallery);
+    await expect(openWork.getByText("官方", { exact: true })).toBeVisible();
+
+    await page.goto("/admin?section=works");
+    await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+    const filtered = page.waitForResponse((response) => new URL(response.url()).pathname === api && new URL(response.url()).searchParams.get("keyword") === title && response.ok());
+    await page.getByRole("textbox", { name: "搜索作品标题、用户、用户 ID 或作品链接" }).fill(title);
+    await filtered;
+    const row = page
+        .locator("tr, article")
+        .filter({ has: page.getByText(title, { exact: true }) })
+        .filter({ visible: true });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "编辑官方作品" });
+    const preview = editor.getByRole("group", { name: "广场卡片预览" });
+    await expect(preview.locator(":scope > span").filter({ hasText: /^官方$/ })).toBeVisible();
+    await editor.getByRole("combobox", { name: "发布展示身份" }).click();
+    await page.getByRole("option", { name: "模拟用户", exact: true }).click();
+    await expect(preview.locator(":scope > span").filter({ hasText: /^官方$/ })).toHaveCount(0);
+    const nickname = editor.getByRole("textbox", { name: "昵称", exact: true });
+    await expect(nickname).toHaveValue("");
+    await nickname.fill("   ");
+    await expect(editor.getByRole("button", { name: "保存草稿", exact: true })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "发布更新", exact: true })).toBeDisabled();
+    await nickname.fill("山海造物");
+    await expect(preview.getByText("山海造物", { exact: true })).toBeVisible();
+    const saved = page.waitForResponse((response) => new URL(response.url()).pathname === `${api}/${work.id}` && response.request().method() === "PATCH" && response.ok());
+    await editor.getByRole("button", { name: "保存草稿", exact: true }).click();
+    const {
+        data: { work: draft },
+    } = await (await saved).json();
+    expect(draft.currentVersion).toMatchObject({ presentationIdentity: "example", authorName: "山海造物" });
+    expect(draft.publishedVersion.presentationIdentity ?? "official").toBe("official");
+    const current = await request.get(`/api/public/works/${work.slug}`);
+    expect((await current.json()).data.work.presentationIdentity).toBe("official");
+    await editor.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(editor).toBeHidden();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(nickname).toHaveValue("山海造物");
+    await editor.getByRole("button", { name: "发布更新", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "发布更新？" });
+    await expect(confirmation).toContainText("模拟用户");
+    await confirmation.getByRole("button", { name: "发布更新", exact: true }).click();
+    await expect(editor).toBeHidden();
+
+    await page.goto(gallery);
+    await expect(card.getByText("山海造物", { exact: true })).toBeVisible();
+    await expect(openWork.getByText("官方", { exact: true })).toHaveCount(0);
+    await expect(card.getByRole("link", { name: /山海造物/ })).toHaveCount(0);
+    await openWork.click();
+    const details = page.getByRole("complementary", { name: "作品详情" });
+    await expect(details.getByText("山海造物", { exact: true })).toBeVisible();
+    await expect(details.getByText(/^(平台示例|官方)$/)).toHaveCount(0);
+    await expect(details.getByRole("link", { name: /山海造物/ })).toHaveCount(0);
+    await page.goto(`/share/${work.slug}`);
+    const shareInfo = page.getByRole("complementary", { name: "作品信息" });
+    await expect(shareInfo.getByText("山海造物", { exact: true })).toBeVisible();
+    await expect(shareInfo.getByText(/^(平台示例|官方)$/)).toHaveCount(0);
+    await expect(shareInfo.getByRole("link", { name: /山海造物/ })).toHaveCount(0);
 });
 
 test("从作品列表删除官方草稿，并保留媒体与分批发布选择规则", async ({ page, request }) => {

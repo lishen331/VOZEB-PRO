@@ -172,8 +172,8 @@ export class WorkPublicationRepository {
             `INSERT INTO published_work_versions (
                 id, work_id, version_number, title, description, public_prompt, category, tags, visibility, author_display,
                 author_name, moderation_status, rejection_reason, submitted_at, reviewed_at,
-                reviewed_by_user_id, moderation_provider, moderation_signal, created_at, updated_at
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20)
+                reviewed_by_user_id, moderation_provider, moderation_signal, created_at, updated_at, presentation_identity
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21)
              RETURNING *`,
             [
                 version.id,
@@ -196,6 +196,7 @@ export class WorkPublicationRepository {
                 version.moderationSignal === undefined ? null : jsonParam(version.moderationSignal),
                 version.createdAt,
                 version.updatedAt,
+                version.presentationIdentity ?? "official",
             ],
         );
         return mapPublishedWorkVersion(result.rows[0]);
@@ -231,13 +232,13 @@ export class WorkPublicationRepository {
         const result = await this.db.query(
             `UPDATE published_work_versions SET
                 title = $2, description = $3, public_prompt = $4, category = $5, tags = $6::jsonb, visibility = $7,
-                author_display = $8, author_name = $9, moderation_status = 'draft', rejection_reason = NULL,
+                author_display = $8, author_name = $9, presentation_identity = $10, moderation_status = 'draft', rejection_reason = NULL,
                 submitted_at = NULL, reviewed_at = NULL, reviewed_by_user_id = NULL,
                 moderation_provider = NULL, moderation_signal = NULL,
                 pull_film_enabled = false, pull_film_snapshot = NULL, pull_film_enabled_at = NULL, pull_film_enabled_by_user_id = NULL
              WHERE id = $1 AND moderation_status IN ('draft', 'rejected')
              RETURNING *`,
-            [version.id, version.title, version.description, version.publicPrompt, version.category, JSON.stringify(version.tags), version.visibility, version.authorDisplay, version.authorName || null],
+            [version.id, version.title, version.description, version.publicPrompt, version.category, JSON.stringify(version.tags), version.visibility, version.authorDisplay, version.authorName || null, version.presentationIdentity ?? "official"],
         );
         return result.rows[0] ? mapPublishedWorkVersion(result.rows[0]) : null;
     }
@@ -508,6 +509,7 @@ function versionProjection(alias: string, prefix: string) {
         "tags",
         "visibility",
         "author_display",
+        "presentation_identity",
         "author_name",
         "moderation_status",
         "rejection_reason",

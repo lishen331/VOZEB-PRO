@@ -1,3 +1,4 @@
+import type { WorkPresentationIdentity } from "@/lib/work-presentation-identity";
 import type { PublicProcessSnapshot } from "@/lib/practice-domain";
 
 export type WorkPublicationSourceType = "media" | "canvas" | "drama";
@@ -19,6 +20,7 @@ export type WorkPublicationVersion = {
     tags: string[];
     visibility: WorkPublicationVisibility;
     authorDisplay: WorkPublicationAuthorDisplay;
+    presentationIdentity?: WorkPresentationIdentity;
     authorName?: string;
     moderationStatus: WorkPublicationModerationStatus;
     rejectionReason?: string;
@@ -120,6 +122,7 @@ export type OfficialWorkDraftInput = {
     category: string;
     tags: string[];
     authorDisplay: "custom" | "hidden";
+    presentationIdentity?: WorkPresentationIdentity;
     authorName?: string;
     coverStorageKey?: string;
     assetStorageKeys: string[];
@@ -172,6 +175,7 @@ export type PublicWorkPublication = {
     visibility: WorkPublicationVisibility;
     hasProcess: boolean;
     processVersionId?: string;
+    presentationIdentity?: WorkPresentationIdentity;
     authorName?: string;
     authorUsername?: string;
     authorAvatarUrl?: string;

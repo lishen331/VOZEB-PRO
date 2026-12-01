@@ -48,7 +48,7 @@ export function PublicWorkGalleryCard({ item, nextPath, onOpen, onOpenAuthor }: 
                         </div>
                     </div>
                 )}
-                {official ? <span className="absolute right-2 top-2 rounded-full bg-[var(--gm-blue)] px-2 py-0.5 text-[11px] font-medium text-white shadow-[var(--gm-glow-blue)]">官方</span> : null}
+                {official && item.presentationIdentity !== "example" ? <span className="absolute right-2 top-2 rounded-full bg-[var(--gm-blue)] px-2 py-0.5 text-[11px] font-medium text-white shadow-[var(--gm-glow-blue)]">官方</span> : null}
                 {item.isFeatured ? (
                     <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-[var(--gm-warning)] backdrop-blur-sm">
                         <Star className="size-3 fill-current" />

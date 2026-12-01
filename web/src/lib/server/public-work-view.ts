@@ -12,6 +12,7 @@ export function publicGalleryItem(item: PublishedGalleryItemRecord) {
         slug: item.slug,
         sourceType: item.sourceType,
         publicationOrigin: item.publicationOrigin,
+        presentationIdentity: item.publicationOrigin === "official" ? (item.presentationIdentity ?? "official") : undefined,
         viewCount: displayWorkCount(item.viewCount, item.displayViewOffset),
         likeCount: displayWorkCount(item.likeCount, item.displayLikeOffset),
         isFeatured: item.isFeatured,

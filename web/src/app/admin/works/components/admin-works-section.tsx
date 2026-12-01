@@ -1,5 +1,6 @@
 "use client";
 
+import { WORK_PRESENTATION_LABELS } from "@/lib/work-presentation-identity";
 import type { TableColumnsType } from "@/components/gamma-ui/gamma-ant-table";
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { Table } from "@/components/gamma-ui/gamma-ant-table";
@@ -188,15 +189,22 @@ function AdminWorkReviewSection() {
     const publishSelectedDrafts = () => {
         const targets = publishableDrafts.map((work) => ({ work, version: work.currentVersion! }));
         if (!targets.length || selectionDisabled) return;
+        const simulatedCount = targets.filter(({ version }) => version.presentationIdentity === "example").length;
         modal.confirm({
-            title: "分批发布官方作品",
+            title: "分批发布作品",
             content: (
                 <div>
                     <p>确认后，审核校验通过的作品将立即进入广场。</p>
+                    <p>
+                        官方发布 {targets.length - simulatedCount} 条，模拟用户 {simulatedCount} 条
+                    </p>
                     <ul className="mt-2 max-h-[35vh] list-disc overflow-y-auto pl-5">
                         {targets.map(({ work, version }) => (
                             <li key={work.id} className="break-words">
-                                {version.title}
+                                <span>{version.title}</span>
+                                <span className="ml-2 text-[var(--gm-text-3)]">
+                                    {WORK_PRESENTATION_LABELS[version.presentationIdentity ?? "official"]} · {version.authorDisplay === "hidden" ? "隐藏署名" : version.authorName || "平台官方"}
+                                </span>
                             </li>
                         ))}
                     </ul>
@@ -498,7 +506,7 @@ function AdminWorkReviewSection() {
             title: "发布来源",
             dataIndex: "publicationOrigin",
             width: 100,
-            render: (value: WorkPublication["publicationOrigin"]) => (value === "official" ? <Tag color="blue">官方</Tag> : <Tag>用户投稿</Tag>),
+            render: (_, work) => renderWorkOrigin(work),
         },
         {
             title: "来源",
@@ -921,6 +929,18 @@ function AdminWorkMetrics({ work, className }: { work: WorkPublication; classNam
     );
 }
 
+function renderWorkOrigin(work: WorkPublication) {
+    if (work.publicationOrigin !== "official") return <Tag>用户投稿</Tag>;
+    const currentExample = work.currentVersion?.presentationIdentity === "example";
+    const publishedExample = work.publishedVersion?.presentationIdentity === "example";
+    return (
+        <div className="flex flex-wrap gap-1">
+            <Tag color="blue">官方</Tag>
+            {currentExample || publishedExample ? <Tag>{work.publishedVersionId && currentExample !== publishedExample ? (currentExample ? "草稿：模拟用户" : "线上：模拟用户") : "模拟用户"}</Tag> : null}
+        </div>
+    );
+}
+
 function AdminWorkMobileCard({ work, actions }: { work: WorkPublication; actions: ReactNode }) {
     return (
         <article className="min-w-0 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
@@ -938,6 +958,7 @@ function AdminWorkMobileCard({ work, actions }: { work: WorkPublication; actions
                 <span>{sourceTypeLabel(work.sourceType)}</span>
                 <span>{formatAdminTime(work.updatedAt)}</span>
             </div>
+            <div className="mt-2">{renderWorkOrigin(work)}</div>
             <div className="mt-2">
                 <AdminWorkMetrics work={work} />
             </div>

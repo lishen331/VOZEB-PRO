@@ -427,6 +427,12 @@ CREATE INDEX IF NOT EXISTS published_work_assets_storage_idx ON published_work_a
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS moderation_provider text;
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS moderation_signal jsonb;
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS public_prompt text NOT NULL DEFAULT '';
+ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS presentation_identity text NOT NULL DEFAULT 'official';
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'published_work_versions'::regclass AND conname = 'published_work_versions_presentation_identity') THEN
+        ALTER TABLE published_work_versions ADD CONSTRAINT published_work_versions_presentation_identity CHECK (presentation_identity IN ('official', 'example'));
+    END IF;
+END $$;
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS pull_film_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS pull_film_snapshot jsonb;
 ALTER TABLE published_work_versions ADD COLUMN IF NOT EXISTS pull_film_enabled_at timestamptz;

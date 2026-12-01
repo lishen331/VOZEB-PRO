@@ -15,7 +15,12 @@ export async function POST(request: Request, context: Context) {
     if (!parsed.ok) return workPublicationOk(null, parsed.message, parsed.status);
     try {
         const work = await publishOfficialWork({ adminUserId: user.id, workId: id, versionId: parsed.data.versionId, ...(parsed.data.expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: parsed.data.expectedUpdatedAt }) });
-        await safeRecordAuditLog({ action: "admin.official-work.publish", actor: auditActorFromRequest(request, user), target: { type: "published_work", id, label: work.currentVersion?.title } });
+        await safeRecordAuditLog({
+            action: "admin.official-work.publish",
+            actor: auditActorFromRequest(request, user),
+            target: { type: "published_work", id, label: work.currentVersion?.title },
+            metadata: { presentationIdentity: work.currentVersion?.presentationIdentity ?? "official", versionId: work.currentVersion?.id },
+        });
         return workPublicationOk({ work }, "官方作品已发布");
     } catch (error) {
         await safeRecordAuditLog({ action: "admin.official-work.publish", status: "failure", actor: auditActorFromRequest(request, user), target: { type: "published_work", id }, metadata: { error: error instanceof Error ? error.message : "unknown" } });

@@ -65,7 +65,12 @@ export async function PATCH(request: Request, context: Context) {
     if (!parsed.ok) return workPublicationOk(null, parsed.message, parsed.status);
     try {
         const work = await updateOfficialWorkDraft(user.id, id, parsed.data);
-        await safeRecordAuditLog({ action: "admin.official-work.update", actor: auditActorFromRequest(request, user), target: { type: "published_work", id, label: work.currentVersion?.title } });
+        await safeRecordAuditLog({
+            action: "admin.official-work.update",
+            actor: auditActorFromRequest(request, user),
+            target: { type: "published_work", id, label: work.currentVersion?.title },
+            metadata: { presentationIdentity: work.currentVersion?.presentationIdentity ?? "official", versionId: work.currentVersion?.id },
+        });
         return workPublicationOk({ work }, "官方作品草稿已更新");
     } catch (error) {
         await safeRecordAuditLog({ action: "admin.official-work.update", status: "failure", actor: auditActorFromRequest(request, user), target: { type: "published_work", id }, metadata: { error: error instanceof Error ? error.message : "unknown" } });
