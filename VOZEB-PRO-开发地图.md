@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-11-30，`codex/work-presentation` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-01，`codex/admin-delete-official-draft` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -285,6 +285,7 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | CSV 精确关联媒体，本地批量预览，按行幂等创建草稿；管理员选中并确认后发布指定版本 |
 | 官方作品编辑与媒体选择 | `/admin?section=works` | `/api/admin/works/media`、`/api/admin/works/[id]` | Work Publication、Official Work Media | 作品当前版本、封面和媒体顺序 | 在独立弹窗跨页多选永久媒体；编辑抽屉在添加入口下方展示作品媒体，按作品详情恢复封面和顺序 |
 | 作品置顶与展示数据 | `/admin?section=works`、`/gallery` | `/api/admin/works/[id]/presentation`、`/api/public/gallery` | Work Governance、Work Publication、Work Community | `published_works` 置顶时间和展示计数偏移 | 默认列表和分页优先展示置顶作品；真实计数用于排序和统计；展示调整可恢复并记录审计；后台按置顶与展示调整状态在数据库筛选后分页 |
+| 删除官方草稿 | `/admin?section=works` | `/api/admin/works/[id]` | Work Publication | 草稿记录、版本及发布关联 | 内容管理员按确认版本删除从未发布的单条官方草稿；保留源媒体；记录审计 |
 | 批量下架与删除已下架作品 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/[id]/take-down`、`/api/admin/works/[id]` | Work Publication | 作品、版本、审核与互动 | 按当前页勾选，分别确认下架或永久删除；逐项校验确认时的状态并反馈成功与失败 |
 | 计费与增长 | `/billing` | `/api/billing`、`/api/cdk`、`/api/referrals` | Billing/Coupon/Promotion/Referral | 支付上游、积分事务 | 下单、回调、退款、幂等 |
 | 管理后台 | `/admin`（上游配置 / RunningHub 工作流） | `/api/admin`、`/api/admin/runninghub/workflows` | RunningHub Workflow Service/Test Service、各管理 Service | 渠道配置、generation_tasks、审计日志、RunningHub | 渠道只存凭据且固定无限练习用途；工作流按 workflowCode 直连；启用硬门槛（JSON + 映射 + 当前指纹测试成功 + 渠道启用）；独立测试 origin、敏感字段脱敏 |

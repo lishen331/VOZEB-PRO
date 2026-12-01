@@ -8,7 +8,7 @@ import { Modal } from "@/components/gamma-ui/gamma-ant-modal";
 import { Tooltip } from "@/components/gamma-ui/gamma-ant-overlay";
 import { Input } from "@/components/gamma-ui/gamma-ant-input";
 import { Button, Pagination, Segmented, Switch, Tag } from "@/components/gamma-ui/gamma-ant";
-import { Ban, Check, Eye, FileSpreadsheet, Film, GalleryVerticalEnd, Pencil, Pin, PinOff, Plus, RefreshCw, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
+import { Ban, Check, Eye, FileSpreadsheet, Film, GalleryVerticalEnd, Pencil, Pin, PinOff, Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal, Star, Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -20,6 +20,7 @@ import { displayWorkCount } from "@/lib/work-display-count";
 import { workStatusToneClass } from "@/lib/work-publication-status";
 import { setAdminWorkFeatured, setAdminWorkPullFilm, type AdminWorkPullFilmState } from "@/services/api/work-governance";
 import {
+    deleteAdminOfficialWorkDraft,
     deleteAdminWorkPublication,
     listAdminWorkPublications,
     publishOfficialWork,
@@ -314,18 +315,20 @@ function AdminWorkReviewSection() {
         }
     };
 
-    const remove = (work: WorkPublication) => {
+    const remove = (work: WorkPublication, draft?: NonNullable<WorkPublication["currentVersion"]>) => {
         modal.confirm({
-            title: "永久删除这个作品？",
-            content: "作品主记录、全部版本快照、发布媒体关联和互动记录会被永久删除，用户原始素材与项目不受影响。此操作无法撤销。",
-            okText: "永久删除",
+            title: draft ? "删除官方草稿？" : "永久删除这个作品？",
+            content: draft ? `「${draft.title}」将被删除，原始素材和永久媒体会保留。此操作无法撤销。` : "作品主记录、全部版本快照、发布媒体关联和互动记录会被永久删除，用户原始素材与项目不受影响。此操作无法撤销。",
+            okText: draft ? "删除草稿" : "永久删除",
             cancelText: "取消",
             okButtonProps: { danger: true },
             onOk: async () => {
                 setActionId(work.id);
                 try {
-                    await deleteAdminWorkPublication(work.id);
-                    message.success("作品已永久删除");
+                    if (draft) await deleteAdminOfficialWorkDraft(work.id, draft.id, draft.updatedAt);
+                    else await deleteAdminWorkPublication(work.id);
+                    setSelectedWorkIds((current) => current.filter((id) => id !== work.id));
+                    message.success(draft ? "草稿已删除" : "作品已永久删除");
                     await load();
                 } catch (deleteError) {
                     message.error(deleteError instanceof Error ? deleteError.message : "删除失败");
@@ -376,6 +379,7 @@ function AdminWorkReviewSection() {
             work.publishedVersion.id === work.publishedVersionId;
         const pullFilmEnabled = work.publishedVersion?.pullFilmEnabled === true;
         const canDelete = canDeleteTakenDownWork(work);
+        const canDeleteDraft = isPublishableOfficialDraft(work) && work.adminCanDeleteDraft === true;
         return (
             <div className="flex flex-wrap items-center justify-end gap-0.5">
                 <Button type="link" size="small" icon={<Eye className="size-3.5" />} onClick={() => setViewingWork(work)}>
@@ -396,8 +400,8 @@ function AdminWorkReviewSection() {
                         <Button type="text" size="small" aria-label={work.pinnedAt ? "取消置顶" : "置顶作品"} icon={work.pinnedAt ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />} loading={busy} onClick={() => void togglePinned(work)} />
                     </Tooltip>
                 ) : null}
-                <Button type="link" size="small" onClick={() => setAdjustingWork(work)} disabled={busy}>
-                    {hasAdjustedDisplayCounts(work) ? "查看展示调整" : "调整展示数据"}
+                <Button type="link" size="small" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setAdjustingWork(work)} disabled={busy}>
+                    调整数据
                 </Button>
                 {canPullFilm ? (
                     <Tooltip title={pullFilmEnabled ? "取消拉片" : "设为拉片"}>
@@ -455,6 +459,11 @@ function AdminWorkReviewSection() {
                         }}
                     >
                         下架
+                    </Button>
+                ) : null}
+                {canDeleteDraft ? (
+                    <Button type="link" size="small" danger icon={<Trash2 className="size-3.5" />} loading={busy} disabled={selectionDisabled} onClick={() => remove(work, version)}>
+                        删除
                     </Button>
                 ) : null}
                 {canDelete ? (
@@ -650,14 +659,14 @@ function AdminWorkReviewSection() {
                             <Switch
                                 size="small"
                                 checked={adjustedOnly}
-                                aria-label="展示已调整"
+                                aria-label="已调整"
                                 onChange={(checked) => {
                                     setAdjustedOnly(checked);
                                     setPage(1);
                                     setSelectedWorkIds([]);
                                 }}
                             />
-                            展示已调整
+                            已调整
                         </label>
                     </div>
                 </div>

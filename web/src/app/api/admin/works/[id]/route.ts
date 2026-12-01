@@ -27,17 +27,31 @@ export async function DELETE(request: Request, context: Context) {
     if (!user) return unauthorized();
     if (!hasAdminPermission(user, "content.manage")) return forbidden();
     const { id } = await context.params;
+    const params = new URL(request.url).searchParams;
+    const intent = params.get("intent");
+    if (intent !== null && intent !== "official-draft") return workPublicationOk(null, "无效的作品删除操作", 400);
+    const draft = intent === "official-draft";
+    const versionId = params.get("versionId")?.trim();
+    const versionUpdatedAt = params.get("versionUpdatedAt");
+    if (draft && (!versionId || !versionUpdatedAt || !Number.isFinite(Date.parse(versionUpdatedAt)))) return workPublicationOk(null, "缺少有效的草稿版本信息", 400);
+    const draftAction = "admin.official-work.draft.delete";
     try {
-        const expectedUpdatedAt = new URL(request.url).searchParams.get("expectedUpdatedAt") ?? undefined;
-        const deleted = await deleteWorkPublicationForAdmin(user.id, id, expectedUpdatedAt);
+        const expected = draft && versionId && versionUpdatedAt ? { versionId, versionUpdatedAt } : (params.get("expectedUpdatedAt") ?? undefined);
+        const deleted = await deleteWorkPublicationForAdmin(user.id, id, expected);
         await safeRecordAuditLog({
-            action: deleted.publicationOrigin === "official" ? "admin.official-work.delete" : "admin.work.delete",
+            action: draft ? draftAction : deleted.publicationOrigin === "official" ? "admin.official-work.delete" : "admin.work.delete",
             actor: auditActorFromRequest(request, user),
             target: { type: "published_work", id: deleted.id, label: deleted.title },
         });
-        return workPublicationOk({ deletedId: deleted.id }, "作品已删除");
+        return workPublicationOk({ deletedId: deleted.id }, draft ? "草稿已删除" : "作品已删除");
     } catch (error) {
-        await safeRecordAuditLog({ action: "admin.work.delete", status: "failure", actor: auditActorFromRequest(request, user), target: { type: "published_work", id }, metadata: { error: error instanceof Error ? error.message : "unknown" } });
+        await safeRecordAuditLog({
+            action: draft ? draftAction : "admin.work.delete",
+            status: "failure",
+            actor: auditActorFromRequest(request, user),
+            target: { type: "published_work", id },
+            metadata: { error: error instanceof Error ? error.message : "unknown" },
+        });
         return workPublicationError(error, "删除作品失败", "Delete work publication failed");
     }
 }

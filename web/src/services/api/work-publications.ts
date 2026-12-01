@@ -62,6 +62,7 @@ export type WorkPublication = {
     currentVersionId?: string;
     publishedVersionId?: string;
     adminCanDelete?: boolean;
+    adminCanDeleteDraft?: boolean;
     isFeatured: boolean;
     featuredAt?: string;
     pinnedAt?: string;
@@ -303,6 +304,11 @@ export function takeDownAdminWorkPublication(id: string, reason: string, expecte
 
 export function updateAdminWorkPresentation(id: string, input: { action: "pin"; pinned: boolean } | { action: "counts"; viewCount: number; likeCount: number; reason: string } | { action: "restore"; reason: string }) {
     return requestWorkPublication<{ work: WorkPublication }>(`/api/admin/works/${encodeURIComponent(id)}/presentation`, jsonRequest("PATCH", input)).then((data) => data.work);
+}
+
+export function deleteAdminOfficialWorkDraft(id: string, versionId: string, versionUpdatedAt: string) {
+    const query = searchParams({ intent: "official-draft", versionId, versionUpdatedAt });
+    return requestWorkPublication<{ deletedId: string }>(`/api/admin/works/${encodeURIComponent(id)}?${query}`, { method: "DELETE" }).then((data) => data.deletedId);
 }
 
 export function deleteAdminWorkPublication(id: string, expectedUpdatedAt?: string) {

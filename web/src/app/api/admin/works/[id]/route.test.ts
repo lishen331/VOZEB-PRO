@@ -68,6 +68,22 @@ describe("DELETE /api/admin/works/[id]", () => {
         expect(mocks.remove).toHaveBeenCalledWith("admin-one", "work-one", undefined);
         expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "admin.work.delete", target: expect.objectContaining({ id: "work-one" }) }));
     });
+    it("passes the exact official draft snapshot and audits draft deletion", async () => {
+        mocks.currentUser.mockResolvedValue({ id: "admin-one", role: "admin", status: "active", adminPermissions: ["content.manage"] });
+        const versionUpdatedAt = "2026-07-27T00:00:00.000Z";
+        const response = await DELETE(new Request(`http://localhost/api/admin/works/work-one?intent=official-draft&versionId=version-one&versionUpdatedAt=${versionUpdatedAt}`, { method: "DELETE" }), context);
+        expect(response.status).toBe(200);
+        expect(mocks.remove).toHaveBeenCalledWith("admin-one", "work-one", { versionId: "version-one", versionUpdatedAt });
+        expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "admin.official-work.draft.delete" }));
+    });
+
+    it("rejects a draft delete with an incomplete snapshot before calling the service", async () => {
+        mocks.currentUser.mockResolvedValue({ id: "admin-one", role: "admin", status: "active", adminPermissions: ["content.manage"] });
+        const response = await DELETE(new Request("http://localhost/api/admin/works/work-one?intent=official-draft", { method: "DELETE" }), context);
+        expect(response.status).toBe(400);
+        expect(mocks.remove).not.toHaveBeenCalled();
+    });
+
     it("updates only through the official work service and audits the action", async () => {
         mocks.currentUser.mockResolvedValue({ id: "admin-one", username: "admin", role: "admin", status: "active", adminPermissions: ["content.manage"] });
         const response = await PATCH(new Request("http://localhost", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "更新", ownerUserId: "spoofed" }) }), context);
