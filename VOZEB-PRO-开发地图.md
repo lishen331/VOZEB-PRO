@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-01，`codex/admin-delete-official-draft` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-01，`codex/admin-work-display-identity` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -127,7 +127,7 @@ flowchart TD
 
 ## API 分层与权限
 
-299 个 Route 文件分布在 41 个一级域。数量最多的是 `admin` 91、`school` 22、`public` 16、`drama-lab` 41、`teaching` 15、`auth` 13、`drama` 12、`billing` 11。完整列表见 [接口索引](VOZEB-PRO-接口索引.md)。
+各一级域的路由数量与完整列表见 [接口索引](VOZEB-PRO-接口索引.md)。
 
 权限分类不是目录规则，而是实现规则：
 
@@ -282,8 +282,9 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
 | 提示词 | `/prompts`、`/my-prompts` | `/api/prompts`、`/api/my-prompts` | Auth Store/Prompt 数据 | PostgreSQL | 公开筛选、用户 CRUD |
 | 作品与社区 | `/works`、`/gallery`、分享页 | `/api/works`、`/api/public`、`/api/community` | Publication/Governance/Community | 作品版本、互动、媒体授权 | 发布、审核、互动、匿名读取 |
-| 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | CSV 精确关联媒体，本地批量预览，按行幂等创建草稿；管理员选中并确认后发布指定版本 |
+| 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | 新版十列 CSV 支持官方和模拟用户混合导入，共用作者名；模板说明随文件提供，按文件名关联媒体并幂等创建草稿；选中并确认后发布指定版本 |
 | 官方作品编辑与媒体选择 | `/admin?section=works` | `/api/admin/works/media`、`/api/admin/works/[id]` | Work Publication、Official Work Media | 作品当前版本、封面和媒体顺序 | 在独立弹窗跨页多选永久媒体；编辑抽屉在添加入口下方展示作品媒体，按作品详情恢复封面和顺序 |
+| 后台作品展示身份 | `/admin?section=works`、`/gallery`、`/share/[slug]` | `/api/admin/works`、`/api/admin/works/[id]`、`/api/public/gallery` | Work Publication、Public Work View | `published_work_versions.presentation_identity` | 保留实际发布来源及审计；已发布版本决定官方角标或模拟用户自填昵称的公开署名 |
 | 作品置顶与展示数据 | `/admin?section=works`、`/gallery` | `/api/admin/works/[id]/presentation`、`/api/public/gallery` | Work Governance、Work Publication、Work Community | `published_works` 置顶时间和展示计数偏移 | 默认列表和分页优先展示置顶作品；真实计数用于排序和统计；展示调整可恢复并记录审计；后台按置顶与展示调整状态在数据库筛选后分页 |
 | 删除官方草稿 | `/admin?section=works` | `/api/admin/works/[id]` | Work Publication | 草稿记录、版本及发布关联 | 内容管理员按确认版本删除从未发布的单条官方草稿；保留源媒体；记录审计 |
 | 批量下架与删除已下架作品 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/[id]/take-down`、`/api/admin/works/[id]` | Work Publication | 作品、版本、审核与互动 | 按当前页勾选，分别确认下架或永久删除；逐项校验确认时的状态并反馈成功与失败 |

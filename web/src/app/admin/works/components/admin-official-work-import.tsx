@@ -11,6 +11,7 @@ import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { creativeUploadLimitMessage, creativeUploadMaxBytes } from "@/lib/creative-upload";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { matchOfficialWorkImportFiles, OFFICIAL_WORK_IMPORT_CSV_TEMPLATE, parseOfficialWorkImportCsvBytes, type OfficialWorkImportRow } from "@/lib/official-work-import";
+import { simulatedWorkNicknameError, WORK_AUTHOR_NAME_MAX_LENGTH, WORK_PRESENTATION_LABELS, WORK_PRESENTATION_OPTIONS } from "@/lib/work-presentation-identity";
 import { WORK_CATEGORY_OPTIONS } from "@/lib/work-publication-options";
 import { createOfficialWork, uploadOfficialWorkMedia, type OfficialWorkMedia } from "@/services/api/work-publications";
 import { AdminOfficialWorkMediaPicker } from "./admin-official-work-media-picker";
@@ -49,8 +50,15 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
     const rowError = (row: ImportRow) => {
         if (row.saved) return "";
         if (!row.title.trim()) return "请填写作品标题";
-        if (row.title.length > 100 || row.description.length > 2000 || row.publicPrompt.length > 8000 || row.authorName.length > 80) return "标题、简介、公开提示词或作者名超过长度限制";
-        if (row.authorDisplay === "custom" && !row.authorName.trim()) return "请填写作者名";
+        if (row.title.length > 100 || row.description.length > 2000 || row.publicPrompt.length > 8000) return "标题、简介或公开提示词超过长度限制";
+        if (!row.presentationIdentity) return `第 ${row.row} 行：请选择有效的发布展示身份`;
+        if (row.presentationIdentity === "example") {
+            const error = simulatedWorkNicknameError(row.authorName);
+            if (error) return `第 ${row.row} 行：${error}`;
+            if (row.authorDisplay === "hidden") return `第 ${row.row} 行：模拟用户不能隐藏署名`;
+        } else {
+            if (row.authorName.trim().length > WORK_AUTHOR_NAME_MAX_LENGTH) return "作者名超过长度限制";
+        }
         if (duplicates.has(row.row)) return "导入清单中存在重复作品";
         const match = matches.get(row.row)!;
         if (!match.ok) return match.message;
@@ -112,7 +120,7 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
         try {
             for (const row of ready) {
                 const match = matches.get(row.row);
-                if (!match?.ok) continue;
+                if (!match?.ok || !row.presentationIdentity) continue;
                 let result: Pick<ImportRow, "saved" | "error">;
                 try {
                     const { coverFileObject, mediaFileObjects } = match.rows[0];
@@ -126,8 +134,9 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
                         publicPrompt: row.publicPrompt,
                         category: row.category,
                         tags: row.tags,
+                        presentationIdentity: row.presentationIdentity,
                         authorDisplay: row.authorDisplay,
-                        authorName: row.authorDisplay === "custom" ? row.authorName : undefined,
+                        authorName: row.authorDisplay === "custom" ? row.authorName.trim() || "平台官方" : undefined,
                         coverStorageKey: cover.storageKey,
                         assetStorageKeys: keys,
                     });
@@ -148,7 +157,7 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
     return (
         <>
             <Modal
-                title="批量导入官方作品草稿"
+                title="批量导入作品草稿"
                 open
                 width="min(900px, calc(100vw - 24px))"
                 confirmLoading={busy}
@@ -164,7 +173,7 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
             >
                 <p className="mb-3 text-sm text-zinc-500">按 CSV 中的文件名选择对应媒体。预览并确认后保存为草稿。多个媒体或标签用 | 分隔。</p>
                 <div className="flex flex-wrap gap-2">
-                    <Button icon={<FileSpreadsheet className="size-4" />} onClick={() => saveAs(new Blob([OFFICIAL_WORK_IMPORT_CSV_TEMPLATE], { type: "text/csv;charset=utf-8" }), "官方作品批量导入模板.csv")}>
+                    <Button icon={<FileSpreadsheet className="size-4" />} onClick={() => saveAs(new Blob([OFFICIAL_WORK_IMPORT_CSV_TEMPLATE], { type: "text/csv;charset=utf-8" }), "作品批量导入模板.csv")}>
                         下载 CSV 模板
                     </Button>
                     <label className="gm-btn inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--gm-border)] px-3 py-1.5 text-sm has-[:disabled]:cursor-not-allowed">
@@ -226,6 +235,9 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
                 ) : null}
                 <div className="mt-3 max-h-[50vh] min-w-0 space-y-2 overflow-y-auto">
                     {rows.map((row) => {
+                        const simulated = row.presentationIdentity === "example";
+                        const identityLabel = row.presentationIdentity ? WORK_PRESENTATION_LABELS[row.presentationIdentity] : "待选择身份";
+                        const author = simulated ? row.authorName.trim() || "待填写昵称" : row.authorDisplay === "hidden" ? "隐藏署名" : row.authorName.trim() || "平台官方";
                         const match = matches.get(row.row);
                         const error = rowError(row) || row.error;
                         const update = (patch: Partial<OfficialWorkImportRow>) => setRows((current) => current.map((item) => (item.row === row.row ? { ...item, ...patch, error: undefined } : item)));
@@ -242,7 +254,10 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
                                     )}
                                 </div>
                                 <p className="mt-1 break-all text-xs text-zinc-500">
-                                    {row.category} · {row.tags.join("、") || "无标签"} · {row.authorDisplay === "hidden" ? "隐藏署名" : row.authorName}
+                                    {row.category} · {row.tags.join("、") || "无标签"}
+                                </p>
+                                <p className="mt-1 break-words text-xs">
+                                    {identityLabel} · {author}
                                 </p>
                                 {row.description ? <p className="mt-1 break-words text-sm">{row.description}</p> : null}
                                 {match?.ok ? (
@@ -286,14 +301,47 @@ export function AdminOfficialWorkImport({ onClose, onSaved }: { onClose: () => v
                                                     }
                                                 />
                                             </label>
-                                            <label>
-                                                作者
-                                                <Input disabled={row.authorDisplay === "hidden"} value={row.authorName} onChange={(event) => update({ authorName: event.target.value })} />
-                                            </label>
-                                            <label className="flex items-center gap-2">
-                                                <input type="checkbox" className="gm-checkbox" checked={row.authorDisplay === "hidden"} onChange={(event) => update({ authorDisplay: event.target.checked ? "hidden" : "custom" })} />
-                                                隐藏署名
-                                            </label>
+                                            <div>
+                                                发布展示身份
+                                                <Select
+                                                    aria-label="发布展示身份"
+                                                    className="w-full"
+                                                    value={row.presentationIdentity ?? undefined}
+                                                    placeholder="选择发布展示身份"
+                                                    options={WORK_PRESENTATION_OPTIONS}
+                                                    onChange={(presentationIdentity) => update({ presentationIdentity })}
+                                                />
+                                            </div>
+                                            {simulated ? (
+                                                <label>
+                                                    模拟用户昵称
+                                                    <Input value={row.authorName} maxLength={WORK_AUTHOR_NAME_MAX_LENGTH} aria-required="true" onChange={(event) => update({ authorName: event.target.value })} />
+                                                </label>
+                                            ) : row.presentationIdentity === "official" ? (
+                                                <div>
+                                                    <label>
+                                                        官方作者名
+                                                        <Input
+                                                            disabled={row.authorDisplay === "hidden"}
+                                                            value={row.authorName}
+                                                            placeholder="平台官方"
+                                                            maxLength={WORK_AUTHOR_NAME_MAX_LENGTH}
+                                                            onChange={(event) => update({ authorName: event.target.value })}
+                                                        />
+                                                    </label>
+                                                    <label className="mt-1 flex items-center gap-2">
+                                                        <input type="checkbox" className="gm-checkbox" checked={row.authorDisplay === "hidden"} onChange={(event) => update({ authorDisplay: event.target.checked ? "hidden" : "custom" })} />
+                                                        隐藏署名
+                                                    </label>
+                                                </div>
+                                            ) : null}
+                                            {simulated ? (
+                                                <div hidden={row.authorDisplay !== "hidden"}>
+                                                    <Button size="small" onClick={() => update({ authorDisplay: "custom" })}>
+                                                        改为显示昵称
+                                                    </Button>
+                                                </div>
+                                            ) : null}
                                             <label>
                                                 封面文件名
                                                 <Input value={row.coverFile} onChange={(event) => update({ coverFile: event.target.value })} />

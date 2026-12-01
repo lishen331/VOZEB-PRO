@@ -9,6 +9,8 @@ import { creativeUploadLimitMessage, creativeUploadMaxBytes, creativeUploadTypeF
 import { ArrowDown, ArrowUp, Film, ImagePlus, Music, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createOfficialWork, deleteOfficialWorkMedia, getOfficialWork, publishOfficialWork, updateOfficialWork, uploadOfficialWorkMedia, type OfficialWorkDraftInput, type OfficialWorkMedia, type WorkPublication } from "@/services/api/work-publications";
+import { WORK_AUTHOR_NAME_MAX_LENGTH, type WorkPresentationIdentity } from "@/lib/work-presentation-identity";
+import { userAvatarFallback } from "@/lib/user-avatar";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { AdminOfficialWorkMediaPicker } from "./admin-official-work-media-picker";
 
@@ -19,6 +21,8 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
     const [publicPrompt, setPublicPrompt] = useState("");
     const [category, setCategory] = useState("其他");
     const [tags, setTags] = useState<string[]>([]);
+    const [presentationIdentity, setPresentationIdentity] = useState<WorkPresentationIdentity>("official");
+    const [exampleAuthor, setExampleAuthor] = useState("");
     const [authorHidden, setAuthorHidden] = useState(false);
     const [authorName, setAuthorName] = useState("平台官方");
     const [assets, setAssets] = useState<OfficialWorkMedia[]>([]);
@@ -57,8 +61,10 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
             setPublicPrompt(version?.publicPrompt || "");
             setCategory(version?.category || "其他");
             setTags(version?.tags || []);
+            setPresentationIdentity(version?.presentationIdentity ?? "official");
+            setExampleAuthor(version?.presentationIdentity === "example" ? version.authorName || "" : "");
             setAuthorHidden(version?.authorDisplay === "hidden");
-            setAuthorName(version?.authorName || "平台官方");
+            setAuthorName(version?.presentationIdentity === "example" ? "平台官方" : version?.authorName || "平台官方");
             setAssets(media);
             setCover(savedCover?.storageKey || "");
             setUploaded([]);
@@ -82,12 +88,28 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
             current = false;
         };
     }, [open, retry, workId]);
+    const example = presentationIdentity === "example";
+    const nickname = exampleAuthor.trim();
+    const previewAuthor = example ? nickname || "昵称" : authorHidden ? "平台官方" : authorName.trim() || "平台官方";
+    const canSave = ready && Boolean(title.trim() && assets.length && cover && (!example || nickname));
+    const coverPreview = assets.find((asset) => asset.storageKey === cover)?.previewUrl;
     const input = useMemo<OfficialWorkDraftInput>(
-        () => ({ title, description, publicPrompt, category, tags, authorDisplay: authorHidden ? "hidden" : "custom", authorName: authorHidden ? undefined : authorName, coverStorageKey: cover, assetStorageKeys: assets.map((a) => a.storageKey) }),
-        [assets, authorHidden, authorName, category, cover, description, publicPrompt, tags, title],
+        () => ({
+            title,
+            description,
+            publicPrompt,
+            category,
+            tags,
+            presentationIdentity,
+            authorDisplay: !example && authorHidden ? "hidden" : "custom",
+            authorName: example ? exampleAuthor : authorHidden ? undefined : authorName,
+            coverStorageKey: cover,
+            assetStorageKeys: assets.map((a) => a.storageKey),
+        }),
+        [assets, authorHidden, authorName, category, cover, description, example, exampleAuthor, presentationIdentity, publicPrompt, tags, title],
     );
     const save = async () => {
-        if (!ready || saving || !title.trim() || !assets.length || !cover) return;
+        if (!canSave || saving) return;
         setSaving(true);
         try {
             const saved = work ? await updateOfficialWork(work.id, input) : await createOfficialWork(input);
@@ -106,13 +128,13 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
         const versionId = saved?.currentVersion?.id;
         if (!saved || !versionId) return;
         modal.confirm({
-            title: saved.publishedVersionId ? "发布更新？" : "发布官方作品？",
-            content: `${saved.currentVersion?.title || title} · ${assets.length} 个媒体。发布后将立即进入作品广场。`,
+            title: saved.publishedVersionId ? "发布更新？" : example ? "以模拟用户发布？" : "发布官方作品？",
+            content: `${saved.currentVersion?.title || title} · ${assets.length} 个媒体。展示身份为${example ? "模拟用户" : "官方发布"}，发布后将立即进入作品广场。`,
             okText: saved.publishedVersionId ? "发布更新" : "确认发布",
             onOk: async () => {
-                const published = await publishOfficialWork(saved.id, versionId);
+                const published = await publishOfficialWork(saved.id, versionId, saved.publishedVersionId ? undefined : saved.currentVersion?.updatedAt);
                 onSaved(published);
-                message.success("官方作品已发布");
+                message.success(example ? "作品已按模拟用户发布" : "官方作品已发布");
                 onClose();
             },
         });
@@ -150,10 +172,10 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
             footer={
                 <div className="flex justify-end gap-2">
                     <Button onClick={close}>取消</Button>
-                    <Button disabled={!ready || !title.trim() || !assets.length || !cover} loading={saving} onClick={() => void save()}>
+                    <Button disabled={!canSave} loading={saving} onClick={() => void save()}>
                         保存草稿
                     </Button>
-                    <Button type="primary" disabled={!ready || !title.trim() || !assets.length || !cover} loading={saving} onClick={() => void publish()}>
+                    <Button type="primary" disabled={!canSave} loading={saving} onClick={() => void publish()}>
                         {work?.publishedVersionId ? "发布更新" : "发布"}
                     </Button>
                 </div>
@@ -172,17 +194,65 @@ export function AdminOfficialWorkEditor({ open, work, onClose, onSaved }: { open
                                     setDirty(true);
                                 }}
                             />
-                            <Input value={authorName} disabled={authorHidden} maxLength={80} placeholder="官方作者名" onChange={(e) => setAuthorName(e.target.value)} />
-                            <label className="flex items-center justify-between rounded-md border px-3">
-                                <span>隐藏作者</span>
-                                <Switch
-                                    checked={authorHidden}
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="min-w-0 space-y-1">
+                                <div className="text-xs font-medium">发布展示身份</div>
+                                <Select
+                                    aria-label="发布展示身份"
+                                    className="w-full"
+                                    value={presentationIdentity}
+                                    options={[
+                                        { value: "official", label: "官方发布" },
+                                        { value: "example", label: "模拟用户" },
+                                    ]}
                                     onChange={(value) => {
-                                        setAuthorHidden(value);
+                                        setPresentationIdentity(value);
                                         setDirty(true);
                                     }}
                                 />
-                            </label>
+                            </div>
+                            {example ? (
+                                <label className="min-w-0 space-y-1">
+                                    <span className="block text-xs font-medium">昵称</span>
+                                    <Input
+                                        value={exampleAuthor}
+                                        maxLength={WORK_AUTHOR_NAME_MAX_LENGTH}
+                                        placeholder="填写昵称"
+                                        aria-required="true"
+                                        onChange={(event) => {
+                                            setExampleAuthor(event.target.value);
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </label>
+                            ) : (
+                                <div className="flex min-w-0 items-end gap-2">
+                                    <Input value={authorName} disabled={authorHidden} maxLength={WORK_AUTHOR_NAME_MAX_LENGTH} className="min-w-0" placeholder="官方作者名" onChange={(e) => setAuthorName(e.target.value)} />
+                                    <label className="flex shrink-0 items-center gap-1.5 self-center text-xs">
+                                        隐藏作者
+                                        <Switch
+                                            size="small"
+                                            checked={authorHidden}
+                                            onChange={(value) => {
+                                                setAuthorHidden(value);
+                                                setDirty(true);
+                                            }}
+                                        />
+                                    </label>
+                                </div>
+                            )}
+                        </div>
+                        <div role="group" aria-label="广场卡片预览" className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--gm-border)] p-2">
+                            {coverPreview ? <img src={imagePreviewUrl(coverPreview, 160)} alt="" className="size-10 shrink-0 rounded object-cover" /> : null}
+                            <div className="min-w-0 flex-1">
+                                <div className="truncate text-sm font-medium">{title.trim() || "作品卡片预览"}</div>
+                                <div className="flex items-center gap-1.5 text-xs text-[var(--gm-text-3)]">
+                                    <span aria-hidden="true">{userAvatarFallback(previewAuthor)}</span>
+                                    <span className="truncate">{previewAuthor}</span>
+                                </div>
+                            </div>
+                            {!example ? <Tag color="blue">官方</Tag> : null}
                         </div>
                         <Input.TextArea rows={3} value={description} maxLength={2000} placeholder="作品说明" onChange={(e) => setDescription(e.target.value)} />
                         <Input.TextArea rows={4} value={publicPrompt} maxLength={8000} placeholder="公开提示词（选填）" onChange={(e) => setPublicPrompt(e.target.value)} />

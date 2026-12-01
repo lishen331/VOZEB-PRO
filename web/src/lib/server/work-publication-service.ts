@@ -1,3 +1,4 @@
+import { simulatedWorkNicknameError, WORK_AUTHOR_NAME_MAX_LENGTH } from "@/lib/work-presentation-identity";
 import { createHash, randomUUID } from "node:crypto";
 
 import {
@@ -37,7 +38,7 @@ export type WorkPublicationDraftInput = {
     coverStorageKey?: unknown;
 };
 
-export type OfficialWorkDraftInput = Omit<WorkPublicationDraftInput, "sourceType" | "sourceId" | "visibility"> & { importKey?: unknown };
+export type OfficialWorkDraftInput = Omit<WorkPublicationDraftInput, "sourceType" | "sourceId" | "visibility"> & { importKey?: unknown; presentationIdentity?: unknown };
 
 export type WorkPublicationMediaCandidate = {
     storageKey: string;
@@ -170,9 +171,7 @@ export async function createOfficialWorkDraft(adminUserIdValue: unknown, input: 
         const importKey = input.importKey;
         if (importKey !== undefined && (typeof importKey !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(importKey))) throw new WorkPublicationServiceError("导入标识无效");
         const workId = importKey ? hashOfficialImport([adminUserId, importKey]) : randomUUID();
-        const sourceId = importKey
-            ? "official-import:" + hashOfficialImport([input.title, input.description, input.publicPrompt, input.category, input.tags, input.authorDisplay, input.authorName, input.coverStorageKey, input.assetStorageKeys])
-            : "official:" + workId;
+        const sourceId = importKey ? officialImportSourceId(input) : "official:" + workId;
         if (importKey) {
             await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [workId]);
             const existing = await repos.workPublications.getWorkById(workId, adminUserId);
@@ -207,6 +206,16 @@ export async function createOfficialWorkDraft(adminUserIdValue: unknown, input: 
         if (!(await repos.workPublications.setCurrentVersion(workId, version.id))) throw new WorkPublicationServiceError("作品版本保存失败", 409);
         return { ...(await requiredWorkDetail(repos, workId, adminUserId)), currentAssets };
     });
+}
+
+function officialImportSourceId(input: OfficialWorkDraftInput) {
+    const simulated = input.presentationIdentity === "example";
+    const authorDisplay = simulated ? "custom" : input.authorDisplay;
+    const authorName = simulated && typeof input.authorName === "string" ? input.authorName.trim() : input.authorName;
+    const signature = [input.title, input.description, input.publicPrompt, input.category, input.tags, authorDisplay, authorName, input.coverStorageKey, input.assetStorageKeys];
+    // Keep the original signature for legacy official imports so saved rows can still be retried.
+    if (input.presentationIdentity !== undefined && input.presentationIdentity !== "official") signature.push(input.presentationIdentity);
+    return "official-import:" + hashOfficialImport(signature);
 }
 
 function hashOfficialImport(value: unknown[]) {
@@ -578,6 +587,7 @@ export async function getPublicWorkPublication(slugValue: unknown) {
         slug: work.slug,
         sourceType: work.sourceType,
         publicationOrigin: work.publicationOrigin,
+        presentationIdentity: work.publicationOrigin === "official" ? (work.publishedVersion.presentationIdentity ?? "official") : undefined,
         viewCount: displayWorkCount(work.viewCount, work.displayViewOffset),
         likeCount: displayWorkCount(work.likeCount, work.displayLikeOffset),
         publishedAt: work.publishedVersion.reviewedAt || work.publishedVersion.updatedAt,
@@ -590,8 +600,8 @@ export async function getPublicWorkPublication(slugValue: unknown) {
         hasProcess: work.sourceType !== "media" && work.publishedVersion.pullFilmEnabled === true,
         processVersionId: work.sourceType !== "media" && work.publishedVersion.pullFilmEnabled === true ? work.publishedVersion.id : undefined,
         authorName: work.publishedVersion.authorDisplay === "hidden" ? undefined : work.publishedVersion.authorName,
-        authorUsername: work.publishedVersion.authorDisplay === "profile" ? work.ownerUsername : undefined,
-        authorAvatarUrl: work.publishedVersion.authorDisplay === "profile" && work.ownerUsername && work.ownerAvatarStorageKey ? userAvatarUrl(work.ownerUsername, work.ownerAvatarUpdatedAt) : undefined,
+        authorUsername: work.publicationOrigin !== "official" && work.publishedVersion.authorDisplay === "profile" ? work.ownerUsername : undefined,
+        authorAvatarUrl: work.publicationOrigin !== "official" && work.publishedVersion.authorDisplay === "profile" && work.ownerUsername && work.ownerAvatarStorageKey ? userAvatarUrl(work.ownerUsername, work.ownerAvatarUpdatedAt) : undefined,
         assets: publicAssets.map((asset) => ({
             id: asset.id,
             mediaType: asset.mediaType,
@@ -675,14 +685,24 @@ function normalizeOfficialDraft(
     current: { version: PublishedWorkVersionRecord; assets: PublishedWorkAssetRecord[] } | undefined,
     candidates: WorkPublicationMediaCandidate[],
 ) {
+    const presentationIdentity = input.presentationIdentity === undefined ? (current?.version.presentationIdentity ?? "official") : input.presentationIdentity;
+    if (presentationIdentity !== "official" && presentationIdentity !== "example") throw new WorkPublicationServiceError("发布展示身份无效");
+    const example = presentationIdentity === "example";
+    const previousAuthorName = !example || current?.version.presentationIdentity === "example" ? current?.version.authorName : undefined;
+    const authorName = input.authorName === undefined ? previousAuthorName : input.authorName;
+    if (example) {
+        const error = simulatedWorkNicknameError(typeof authorName === "string" ? authorName : "");
+        if (error) throw new WorkPublicationServiceError(error);
+    }
     const prepared: WorkPublicationDraftInput = {
         ...input,
         publicPrompt: input.publicPrompt === undefined ? current?.version.publicPrompt || "" : input.publicPrompt,
         visibility: "public",
-        authorDisplay: input.authorDisplay === "hidden" ? "hidden" : "custom",
-        authorName: input.authorDisplay === "hidden" ? undefined : input.authorName === undefined ? current?.version.authorName || "平台官方" : input.authorName,
+        authorDisplay: !example && input.authorDisplay === "hidden" ? "hidden" : "custom",
+        authorName: authorName ?? "平台官方",
     };
-    return normalizeDraft(prepared, "官方作品", user, current, candidates, { promptRequired: false, coverRequired: true });
+    const draft = normalizeDraft(prepared, "官方作品", user, current, candidates, { promptRequired: false, coverRequired: true });
+    return { ...draft, versionFields: { ...draft.versionFields, presentationIdentity } satisfies Partial<PublishedWorkVersionRecord> };
 }
 
 function validateOfficialAssets(assets: PublishedWorkAssetRecord[]) {
@@ -715,7 +735,12 @@ function normalizeDraft(
     const publicPrompt = text(input.publicPrompt === undefined ? current?.version.publicPrompt : input.publicPrompt, 8000);
     if (options.promptRequired !== false && !publicPrompt) throw new WorkPublicationServiceError("请填写公开提示词");
     const authorDisplay = normalizeAuthorDisplay(input.authorDisplay === undefined ? current?.version.authorDisplay : input.authorDisplay);
-    const authorName = authorDisplay === "hidden" ? undefined : authorDisplay === "profile" ? text(user.displayName || user.username, 80) : text(input.authorName === undefined ? current?.version.authorName : input.authorName, 80);
+    const authorName =
+        authorDisplay === "hidden"
+            ? undefined
+            : authorDisplay === "profile"
+              ? text(user.displayName || user.username, WORK_AUTHOR_NAME_MAX_LENGTH)
+              : text(input.authorName === undefined ? current?.version.authorName : input.authorName, WORK_AUTHOR_NAME_MAX_LENGTH);
     if (authorDisplay === "custom" && !authorName) throw new WorkPublicationServiceError("请填写展示作者名");
 
     return {

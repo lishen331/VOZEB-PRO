@@ -245,7 +245,7 @@ export class WorkCommunityRepository {
         const result = await this.db.query(
             `SELECT work.id AS work_id, work.owner_user_id AS author_user_id, work.slug, work.source_type, work.publication_origin, work.view_count, work.like_count, work.is_featured, work.featured_at, work.display_view_offset, work.display_like_offset,
                     version.id AS version_id, coalesce(version.reviewed_at, version.updated_at) AS published_at,
-                    version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display, version.author_name,
+                    version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display, version.presentation_identity, version.author_name,
                     owner.username AS author_username, owner.avatar_storage_key AS owner_avatar_storage_key, owner.updated_at AS owner_avatar_updated_at,
                     preview.id AS asset_id, preview.media_type AS asset_media_type, preview.mime_type AS asset_mime_type
              FROM users owner
@@ -283,7 +283,7 @@ export class WorkCommunityRepository {
                 SELECT work.id AS work_id, work.owner_user_id AS author_user_id, work.slug, work.source_type, work.publication_origin, work.view_count,
                        work.like_count, work.is_featured, work.featured_at, work.display_view_offset, work.display_like_offset,
                        version.id AS version_id, coalesce(version.reviewed_at, version.updated_at) AS published_at,
-                       version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display, version.author_name,
+                       version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display, version.presentation_identity, version.author_name,
                        owner.username AS author_username, owner.avatar_storage_key AS owner_avatar_storage_key, owner.updated_at AS owner_avatar_updated_at
                 FROM published_works work
                 JOIN published_work_versions version ON version.id = work.published_version_id
@@ -387,7 +387,7 @@ export class WorkCommunityRepository {
         const result = await this.db.query(
             `SELECT work.id AS work_id, work.owner_user_id AS author_user_id, work.slug, work.source_type, work.publication_origin, work.view_count, work.like_count, work.is_featured, work.featured_at, work.display_view_offset, work.display_like_offset,
                     version.id AS version_id, coalesce(version.reviewed_at, version.updated_at) AS published_at,
-                    version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display,
+                    version.title, version.description, version.public_prompt, version.category, version.tags, version.author_display, version.presentation_identity,
                     CASE WHEN version.author_display = 'hidden' THEN NULL ELSE version.author_name END AS author_name,
                     owner.username AS author_username, owner.avatar_storage_key AS owner_avatar_storage_key, owner.updated_at AS owner_avatar_updated_at,
                     preview.id AS asset_id, preview.media_type AS asset_media_type, preview.mime_type AS asset_mime_type,
