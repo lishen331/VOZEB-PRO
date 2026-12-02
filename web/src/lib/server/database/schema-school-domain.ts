@@ -35,6 +35,42 @@ CREATE INDEX IF NOT EXISTS school_memberships_school_status_updated_idx ON schoo
 CREATE INDEX IF NOT EXISTS school_memberships_school_role_updated_idx ON school_memberships (school_id, role, updated_at DESC);
 ALTER TABLE school_memberships ADD COLUMN IF NOT EXISTS is_protected_manager boolean NOT NULL DEFAULT false;
 
+CREATE TABLE IF NOT EXISTS school_points_batches (
+    id text PRIMARY KEY,
+    school_id text NOT NULL,
+    school_name text NOT NULL,
+    actor_id text NOT NULL,
+    actor_name text NOT NULL,
+    scope text NOT NULL CHECK (scope IN ('all', 'teacher', 'student', 'selected')),
+    amount numeric(18, 2) NOT NULL CHECK (amount <> 0),
+    reason text NOT NULL,
+    excluded integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    confirmed_at timestamptz,
+    completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS school_points_batches_history_idx ON school_points_batches (school_id, created_at DESC, id DESC) WHERE confirmed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS school_points_batches_queue_idx ON school_points_batches (confirmed_at, id) WHERE confirmed_at IS NOT NULL AND completed_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS school_points_batch_items (
+    batch_id text NOT NULL REFERENCES school_points_batches(id) ON DELETE CASCADE,
+    user_id text NOT NULL,
+    membership_id text NOT NULL,
+    account_id text NOT NULL,
+    username text NOT NULL,
+    display_name text NOT NULL,
+    preview_balance numeric(18, 2) NOT NULL,
+    preview_issue text,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'success', 'failed')),
+    before_balance numeric(18, 2),
+    after_balance numeric(18, 2),
+    failure text,
+    record_id text UNIQUE,
+    executed_at timestamptz,
+    PRIMARY KEY (batch_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS school_points_batch_items_pending_idx ON school_points_batch_items (batch_id, user_id) WHERE status = 'pending';
+
 CREATE TABLE IF NOT EXISTS school_invite_codes (
     id text PRIMARY KEY,
     school_id text NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
