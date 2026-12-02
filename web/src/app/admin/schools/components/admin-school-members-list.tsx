@@ -5,10 +5,9 @@ import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { Table } from "@/components/gamma-ui/gamma-ant-table";
 import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { Modal } from "@/components/gamma-ui/gamma-ant-modal";
-import { Tooltip } from "@/components/gamma-ui/gamma-ant-overlay";
 import { Input, InputNumber } from "@/components/gamma-ui/gamma-ant-input";
 import { Button, Pagination, Segmented, Tag } from "@/components/gamma-ui/gamma-ant";
-import { ArrowLeft, RefreshCw, WalletCards } from "lucide-react";
+import { ArrowLeft, History, RefreshCw, WalletCards } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { hasAllAdminPermissions } from "@/lib/admin-permissions";
@@ -16,10 +15,12 @@ import type { PublicUser } from "@/lib/auth/store-types";
 import type { AdminSchoolMemberPoints, AdminSchoolMemberPointsAdjustmentInput, SchoolMemberRole, SchoolMembershipStatus, SchoolSummary } from "@/lib/school-domain";
 import { adminEducationApi } from "@/services/api/admin-education";
 
+import { AdminSchoolPointsBatch } from "./admin-school-points-batch";
+
 const PAGE_SIZE = 20;
 
 type AdjustmentDraft = {
-    target: { kind: "single"; member: AdminSchoolMemberPoints } | { kind: "batch"; members: AdminSchoolMemberPoints[] };
+    member: AdminSchoolMemberPoints;
     operation: "credit" | "debit";
     amount: number | null;
     reason: string;
@@ -40,6 +41,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
     const [saving, setSaving] = useState(false);
+    const [pointsBatchMode, setPointsBatchMode] = useState<"form" | "history">();
     const submitting = useRef(false);
     const requestSequence = useRef(0);
 
@@ -68,8 +70,8 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
         void load();
     }, [load]);
 
-    const openAdjustment = (target: AdjustmentDraft["target"]) => {
-        setDraft({ target, operation: "credit", amount: null, reason: "", idempotencyKey: crypto.randomUUID() });
+    const openAdjustment = (member: AdminSchoolMemberPoints) => {
+        setDraft({ member, operation: "credit", amount: null, reason: "", idempotencyKey: crypto.randomUUID() });
     };
 
     const submitAdjustment = async () => {
@@ -85,26 +87,18 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
             return;
         }
         const amount = Number(amountText);
-        const targets = draft.target.kind === "single" ? [draft.target.member] : draft.target.members;
-        const insufficient = draft.operation === "debit" && targets.find((member) => amount > member.permanentPoints);
-        if (insufficient) {
-            message.error(`${insufficient.displayName}的个人永久积分不足`);
+        if (draft.operation === "debit" && amount > draft.member.permanentPoints) {
+            message.error(`${draft.member.displayName}的个人永久积分不足`);
             return;
         }
         const input: AdminSchoolMemberPointsAdjustmentInput = { operation: draft.operation, amount, reason, idempotencyKey: draft.idempotencyKey };
         submitting.current = true;
         setSaving(true);
         try {
-            const batch = draft.target.kind === "batch";
-            const results =
-                draft.target.kind === "batch"
-                    ? (await adminEducationApi.adjustSchoolMemberBatchPoints(school.id, { ...input, membershipIds: targets.map((member) => member.id) })).items
-                    : [await adminEducationApi.adjustSchoolMemberPoints(school.id, draft.target.member.id, input)];
-            const updated = new Map(results.map(({ member }) => [member.id, member]));
-            setItems((current) => current.map((member) => updated.get(member.id) ?? member));
-            if (batch) setSelectedIds([]);
+            const { member } = await adminEducationApi.adjustSchoolMemberPoints(school.id, draft.member.id, input);
+            setItems((current) => current.map((item) => (item.id === member.id ? member : item)));
             setDraft(null);
-            message.success(batch ? `已调整 ${results.length} 位成员的个人永久积分` : "成员个人永久积分已调整");
+            message.success("成员个人永久积分已调整");
         } catch (saveError) {
             message.error(saveError instanceof Error ? saveError.message : "调整成员积分失败");
         } finally {
@@ -135,7 +129,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
             width: 128,
             align: "right",
             render: (_, member) => (
-                <Button type="text" size="small" icon={<WalletCards className="size-3.5" />} disabled={!canAdjust || loading} onClick={() => openAdjustment({ kind: "single", member })}>
+                <Button type="text" size="small" icon={<WalletCards className="size-3.5" />} disabled={!canAdjust || loading} onClick={() => openAdjustment(member)}>
                     调整积分
                 </Button>
             ),
@@ -144,8 +138,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
 
     const selectedMembers = items.filter((member) => selectedIds.includes(member.id));
     const allSelected = items.length > 0 && selectedMembers.length === items.length;
-    const singleMember = draft?.target.kind === "single" ? draft.target.member : undefined;
-    const batchMembers = draft?.target.kind === "batch" ? draft.target.members : undefined;
+    const singleMember = draft?.member;
     const projectedBalance = draft?.amount && singleMember ? singleMember.permanentPoints + (draft.operation === "credit" ? draft.amount : -draft.amount) : null;
     return (
         <div className="min-w-0 space-y-3" data-school-members>
@@ -161,14 +154,28 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
                         刷新
                     </Button>
                     {canAdjust ? (
-                        <Tooltip title={!loading && !selectedMembers.length ? "请先批量选择用户" : undefined}>
-                            <Button icon={<WalletCards className="size-4" />} disabled={loading || !selectedMembers.length} onClick={() => openAdjustment({ kind: "batch", members: selectedMembers })}>
-                                批量调整积分{selectedMembers.length > 0 ? `（${selectedMembers.length}）` : ""}
+                        <>
+                            <Button icon={<WalletCards className="size-4" />} disabled={loading} onClick={() => setPointsBatchMode("form")}>
+                                批量调整积分{selectedMembers.length ? `（${selectedMembers.length}）` : ""}
                             </Button>
-                        </Tooltip>
+                            <Button icon={<History className="size-4" />} onClick={() => setPointsBatchMode("history")}>
+                                积分批次记录
+                            </Button>
+                        </>
                     ) : null}
                 </div>
             </div>
+            {pointsBatchMode ? (
+                <AdminSchoolPointsBatch
+                    school={school}
+                    selectedIds={selectedMembers.map((member) => member.id)}
+                    mode={pointsBatchMode}
+                    onClose={() => {
+                        setPointsBatchMode(undefined);
+                        void load();
+                    }}
+                />
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem]">
                 <Input.Search
                     allowClear
@@ -263,7 +270,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
                             <PointsMetric label="总积分" value={member.totalPoints} />
                         </div>
                         <div className="mt-2 flex justify-end">
-                            <Button type="text" size="small" icon={<WalletCards className="size-3.5" />} disabled={!canAdjust || loading} onClick={() => openAdjustment({ kind: "single", member })}>
+                            <Button type="text" size="small" icon={<WalletCards className="size-3.5" />} disabled={!canAdjust || loading} onClick={() => openAdjustment(member)}>
                                 调整积分
                             </Button>
                         </div>
@@ -284,7 +291,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
             />
 
             <Modal
-                title={batchMembers ? "批量调整个人永久积分" : singleMember ? `调整 ${singleMember.accountId} 的个人永久积分` : "调整个人永久积分"}
+                title={singleMember ? `调整 ${singleMember.accountId} 的个人永久积分` : "调整个人永久积分"}
                 open={Boolean(draft)}
                 width={Math.min(520, typeof window === "undefined" ? 520 : window.innerWidth)}
                 okText="确认调整"
@@ -295,16 +302,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
             >
                 {draft ? (
                     <div className="space-y-4">
-                        {batchMembers ? (
-                            <div className="rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                                已选 {batchMembers.length} 位成员，每位成员调整相同数量的个人永久积分。
-                                {draft?.amount ? (
-                                    <span className="ml-2">
-                                        合计{draft.operation === "credit" ? "增加" : "扣减"} {formatPoints(draft.amount * batchMembers.length)} 积分
-                                    </span>
-                                ) : null}
-                            </div>
-                        ) : singleMember ? (
+                        {singleMember ? (
                             <div className="rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
                                 当前个人永久积分：<strong>{formatPoints(singleMember.permanentPoints)}</strong>
                                 {projectedBalance !== null ? <span className={projectedBalance < 0 ? "ml-2 text-red-600 dark:text-red-300" : "ml-2 text-zinc-500 dark:text-zinc-400"}>调整后：{formatPoints(projectedBalance)}</span> : null}
@@ -328,7 +326,7 @@ export function AdminSchoolMembersList({ school, currentUser, onBack }: { school
                                 />
                             </label>
                             <label className="space-y-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-200">
-                                {batchMembers ? "每人积分数量" : "积分数量"}
+                                积分数量
                                 <InputNumber
                                     className="w-full"
                                     min={0.01}
