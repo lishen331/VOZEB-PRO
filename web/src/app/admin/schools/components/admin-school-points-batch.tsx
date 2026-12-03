@@ -36,16 +36,43 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
     const [error, setError] = useState("");
     const [loadError, setLoadError] = useState("");
     const activeId = current?.id;
-    const preview = current?.status === "preview" && detail?.batch.status !== "running" && detail?.batch.status !== "completed";
+    const waiting = current?.status === "running";
+    const preview = current?.status === "preview" || (waiting && mode === "form");
+    const visibleDetail = detail?.batch.status === (preview ? "preview" : "completed") ? detail : undefined;
 
     useEffect(() => {
-        if (!activeId && mode !== "history") return;
+        if (!waiting || !activeId) return;
+        const events = adminEducationApi.watchSchoolPointsBatch(school.id, activeId);
+        events.onmessage = (event) => {
+            const { data: batch } = JSON.parse(event.data) as { data: SchoolPointsBatchSummary };
+            if (batch.id !== activeId || batch.status !== "completed") return;
+            events.close();
+            setLoadError("");
+            setOnlyIssues(false);
+            setDetailPage(1);
+            setCurrent(batch);
+        };
+        events.onerror = () => {
+            if (events.readyState === EventSource.CLOSED) setLoadError("暂时无法读取批次结果，请重新连接。");
+        };
+        return () => events.close();
+    }, [activeId, revision, school.id, waiting]);
+
+    useEffect(() => {
+        if (waiting || (!activeId && mode !== "history")) return;
         let cancelled = false;
         setLoading(true);
         setLoadError("");
         const action = activeId
             ? adminEducationApi.getSchoolPointsBatch(school.id, activeId, { page: detailPage, filter: onlyIssues ? (preview ? "issues" : "failed") : undefined }).then((result) => {
-                  if (!cancelled) setDetail(result);
+                  if (cancelled) return;
+                  setDetail(result);
+                  if (current?.status === "preview" && result.batch.status !== "preview") {
+                      setError("");
+                      setCurrent(result.batch);
+                      setOnlyIssues(false);
+                      setDetailPage(1);
+                  }
               })
             : adminEducationApi.listSchoolPointsBatches(school.id, { page: historyPage, ...search }).then((result) => {
                   if (!cancelled) setHistory(result);
@@ -60,7 +87,7 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
         return () => {
             cancelled = true;
         };
-    }, [activeId, detailPage, historyPage, mode, onlyIssues, preview, revision, school.id, search]);
+    }, [activeId, current?.status, detailPage, historyPage, mode, onlyIssues, preview, revision, school.id, search, waiting]);
 
     const start = async () => {
         if (!scope || !amount || busy) return;
@@ -80,16 +107,14 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
     };
 
     const confirm = async () => {
-        if (!current || busy) return;
+        if (!current || busy || waiting) return;
         setBusy(true);
         setAttempted(true);
         setError("");
         try {
             setCurrent(await adminEducationApi.confirmSchoolPointsBatch(school.id, current.id));
-            setDetail(undefined);
             setOnlyIssues(false);
             setDetailPage(1);
-            setRevision((value) => value + 1);
         } catch (failure) {
             setError(`${errorMessage(failure)}。请在此批次重试或刷新核对结果。`);
         } finally {
@@ -97,15 +122,16 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
         }
     };
 
-    const batch = detail && detail.batch.id === current?.id && (current?.status === "preview" || detail.batch.status !== "preview") ? detail.batch : current;
+    const batch = current;
     const inHistory = !current && mode === "history";
-    const title = preview ? "预览积分调整" : batch ? "积分批次结果" : inHistory ? "积分批次记录" : "批量调整个人永久积分";
+    const title = preview ? "预览积分调整" : batch ? (waiting ? "积分批次明细" : "积分批次结果") : inHistory ? "积分批次记录" : "批量调整个人永久积分";
     const resetDetail = () => {
         setCurrent(undefined);
         setDetail(undefined);
         setOnlyIssues(false);
         setDetailPage(1);
         setError("");
+        setLoadError("");
     };
 
     return (
@@ -128,13 +154,23 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                         </Button>
                     ) : null}
                     {preview ? (
-                        <Button type="primary" loading={busy} onClick={() => void confirm()}>
-                            {attempted ? "重试确认" : "确认执行"}
+                        <Button type="primary" loading={busy || waiting} onClick={() => void confirm()}>
+                            {attempted && !busy && !waiting ? "重试确认" : "确认执行"}
                         </Button>
                     ) : null}
                     {!batch && !inHistory ? (
                         <Button type="primary" loading={busy} disabled={!scope || !amount || !reason.trim() || (scope === "selected" && !selectedIds.length)} onClick={() => void start()}>
                             预览调整
+                        </Button>
+                    ) : null}
+                    {waiting && loadError ? (
+                        <Button
+                            onClick={() => {
+                                setLoadError("");
+                                setRevision((value) => value + 1);
+                            }}
+                        >
+                            重新连接
                         </Button>
                     ) : null}
                     {batch && !preview && mode === "history" ? <Button onClick={resetDetail}>返回批次列表</Button> : null}
@@ -247,6 +283,7 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                                     type="checkbox"
                                     className="gm-checkbox"
                                     checked={onlyIssues}
+                                    disabled={busy || waiting}
                                     onChange={(event) => {
                                         setOnlyIssues(event.target.checked);
                                         setDetailPage(1);
@@ -254,22 +291,24 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                                 />
                                 {preview ? "仅看预估异常" : "仅看失败账号"}
                             </label>
-                            <Button loading={loading} onClick={() => setRevision((value) => value + 1)}>
-                                刷新批次
-                            </Button>
+                            {!waiting ? (
+                                <Button loading={loading} disabled={busy} onClick={() => setRevision((value) => value + 1)}>
+                                    刷新批次
+                                </Button>
+                            ) : null}
                         </div>
-                        {detail?.items.items.map((item) => (
+                        {visibleDetail?.items.items.map((item) => (
                             <article key={item.userId} className="space-y-1 break-words rounded-lg border border-[var(--gm-border)] p-3 text-sm">
                                 <p>
                                     {item.displayName || item.username} · @{item.username} · 账号 ID {item.accountId}
                                 </p>
                                 {preview ? (
                                     <p>
-                                        预览余额 {item.previewBalance} {item.previewIssue ? `· ${item.previewIssue}` : ""}
+                                        预览余额 {item.previewBalance} {item.previewIssue ? `· ${item.previewIssue}` : batch.amount < 0 && item.previewBalance < -batch.amount ? "· 预计扣至 0" : ""}
                                     </p>
                                 ) : (
                                     <>
-                                        <Tag>{item.status === "success" ? "成功" : item.status === "failed" ? "失败" : "待处理"}</Tag>
+                                        <Tag>{item.status === "success" ? "成功" : "失败"}</Tag>
                                         {item.failure ? <p>{item.failure}</p> : null}
                                         {item.beforeBalance !== null ? (
                                             <p>
@@ -282,8 +321,10 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                                 )}
                             </article>
                         ))}
-                        {detail && !detail.items.total ? <p className="text-sm">暂无匹配明细</p> : null}
-                        {detail && detail.items.total > detail.items.pageSize ? <Pagination current={detailPage} pageSize={detail.items.pageSize} total={detail.items.total} onChange={setDetailPage} /> : null}
+                        {visibleDetail && !visibleDetail.items.total ? <p className="text-sm">暂无匹配明细</p> : null}
+                        {visibleDetail && visibleDetail.items.total > visibleDetail.items.pageSize ? (
+                            <Pagination disabled={busy || waiting} current={detailPage} pageSize={visibleDetail.items.pageSize} total={visibleDetail.items.total} onChange={setDetailPage} />
+                        ) : null}
                     </>
                 ) : null}
             </div>
@@ -307,11 +348,11 @@ function BatchSummary({ batch, preview = false }: { batch: SchoolPointsBatchSumm
                 <p>
                     预计可调整 {batch.estimatedCount} 人 · 预计失败 {batch.total - batch.estimatedCount} 人 · 预计变更 {delta(batch.estimatedDelta)} 积分
                 </p>
-            ) : (
+            ) : batch.status === "completed" ? (
                 <p role="status">
-                    {batch.status === "completed" ? "已完成" : "处理中"} · 成功 {batch.successful} · 失败 {batch.failed} · 待处理 {batch.pending} · 实际变更 {delta(batch.actualDelta)} 积分
+                    已完成 · 成功 {batch.successful} · 失败 {batch.failed} · 实际变更 {delta(batch.actualDelta)} 积分
                 </p>
-            )}
+            ) : null}
         </div>
     );
 }

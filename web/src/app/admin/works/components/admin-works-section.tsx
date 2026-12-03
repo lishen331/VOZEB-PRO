@@ -982,7 +982,7 @@ function AdminWorkDetail({ work, busy, onTogglePullFilm }: { work: WorkPublicati
     if (!version) return null;
     const asset = work.currentPreview;
     const url = asset?.previewUrl || "";
-    const imageUrl = imagePreviewUrl(url, 1920);
+    const imageUrl = imagePreviewUrl(url, 480);
     const pullFilmEnabled = work.publishedVersion?.pullFilmEnabled === true;
     const canPullFilm =
         work.lifecycleStatus === "active" &&

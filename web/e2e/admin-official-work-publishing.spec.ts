@@ -735,3 +735,85 @@ test("置顶只影响默认排序，展示数与真实互动分开", async ({ pa
     expect((await request.post(`${api}/${work.id}/relist`)).ok()).toBe(true);
     expect((await requestData(gallery)).items[0].slug).toBe(featured.slug);
 });
+
+test("作品详情请求限宽 WebP 封面，旧视频预览保留播放控件", async ({ page, request }, testInfo) => {
+    const api = "/api/admin/works";
+    const title = `详情预览-${randomUUID().slice(0, 8)}`;
+    const image = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: "#6b80ca" } })
+        .png()
+        .toBuffer();
+    const video = await readFile(path.resolve("public/login/hero.mp4"));
+    const upload = async (extension: string, mimeType: string, buffer: Buffer) => {
+        const response = await request.post(`${api}/media`, { multipart: { file: { name: `${title}.${extension}`, mimeType, buffer } } });
+        expect(response.status(), await response.text()).toBe(201);
+        return (await response.json()).data as { storageKey: string; previewUrl: string };
+    };
+    const imageAsset = await upload("png", "image/png", image);
+    const videoAsset = await upload("mp4", "video/mp4", video);
+    const created = await request.post(api, { data: { title, category: "视觉设计", coverStorageKey: imageAsset.storageKey, assetStorageKeys: [imageAsset.storageKey, videoAsset.storageKey] } });
+    expect(created.status(), await created.text()).toBe(201);
+
+    const search = page.getByRole("textbox", { name: "搜索作品标题、用户、用户 ID 或作品链接" });
+    const row = page
+        .locator("tr, article")
+        .filter({ has: page.getByText(title, { exact: true }) })
+        .filter({ visible: true });
+    const detail = page.getByRole("dialog", { name: "作品详情" });
+    await page.goto("/admin?section=works");
+    await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+    await search.fill(title);
+    const imageRequests: string[] = [];
+    const captureImage = (request: import("@playwright/test").Request) => {
+        if (request.resourceType() === "image") imageRequests.push(request.url());
+    };
+    page.on("request", captureImage);
+    const thumbnail = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === imageAsset.previewUrl && url.searchParams.get("width") === "480";
+    });
+    await row.getByRole("button", { name: "详情", exact: true }).click();
+    const response = await thumbnail;
+    expect(response.ok()).toBe(true);
+    const url = new URL(response.url());
+    expect(url.searchParams.get("format")).toBe("webp");
+    const cover = detail.getByRole("img", { name: title });
+    await expect(cover).toBeVisible();
+    await expect.poll(() => cover.evaluate((element) => (element as HTMLImageElement).currentSrc)).toBe(response.url());
+    const bytes = await response.body();
+    expect(await sharp(bytes).metadata()).toMatchObject({ format: "webp", width: 480, height: 270 });
+    expect(bytes.length).toBeLessThan(image.length);
+    expect(imageRequests.filter((value) => new URL(value).pathname === url.pathname).every((value) => ["256", "480"].includes(new URL(value).searchParams.get("width") || ""))).toBe(true);
+    await testInfo.attach("详情缩略图响应", { body: JSON.stringify({ originalBytes: image.length, thumbnailBytes: bytes.length, responseMilliseconds: response.request().timing().responseEnd }), contentType: "application/json" });
+    page.off("request", captureImage);
+    await detail.getByRole("button", { name: "关闭" }).click();
+    await expect(detail).toBeHidden();
+
+    // New official drafts require an image cover. Simulate an older list entry that falls back to video content.
+    await page.route(
+        (url) => url.pathname === api && url.searchParams.get("keyword") === title,
+        async (route) => {
+            const upstream = await route.fetch();
+            const json = await upstream.json();
+            for (const work of json.data.items) {
+                if (work.currentVersion?.title === title) work.currentPreview = { ...work.currentPreview, ...videoAsset, mediaType: "video", role: "content" };
+            }
+            await route.fulfill({ response: upstream, json });
+        },
+    );
+    await page.reload();
+    await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+    const olderEntry = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === api && url.searchParams.get("keyword") === title && response.ok();
+    });
+    await search.fill(title);
+    const {
+        data: { items },
+    } = await (await olderEntry).json();
+    expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ currentPreview: expect.objectContaining({ mediaType: "video" }) })]));
+    await row.getByRole("button", { name: "详情", exact: true }).click();
+    const player = detail.locator("video");
+    await expect(player).toBeVisible();
+    await expect(player).toHaveAttribute("src", videoAsset.previewUrl);
+    await expect.poll(() => player.evaluate((element) => element.controls && element.readyState >= HTMLMediaElement.HAVE_METADATA && element.duration > 0)).toBe(true);
+});

@@ -41,6 +41,9 @@ export const adminEducationApi = {
     getSchoolPointsBatch(schoolId: string, batchId: string, query: { page: number; filter?: "issues" | "failed" }) {
         return request<{ batch: SchoolPointsBatchSummary; items: PageResult<SchoolPointsBatchItem> }>(`${schoolPointsBatchPath(schoolId, batchId)}?${serializeApiParams(query)}`);
     },
+    watchSchoolPointsBatch(schoolId: string, batchId: string) {
+        return new EventSource(`${schoolPointsBatchPath(schoolId, batchId)}/events`);
+    },
     confirmSchoolPointsBatch(schoolId: string, batchId: string) {
         return request<SchoolPointsBatchSummary>(schoolPointsBatchPath(schoolId, batchId), { method: "POST" });
     },

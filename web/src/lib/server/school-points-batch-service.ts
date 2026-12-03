@@ -3,7 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { MAX_POINT_AMOUNT } from "@/lib/auth/store-normalizers";
 import type { SchoolPointsBatchInput } from "@/lib/school-points-batch";
 import { ensurePostgresSchema, isPostgresDatabaseEnabled, postgresQuery, withPostgresTransaction } from "./database";
-import { SchoolPointsBatchRepository, type BatchPageQuery } from "./database/school-points-batch-repository";
+import { SCHOOL_POINTS_BATCH_ENQUEUED_CHANNEL, SCHOOL_POINTS_BATCH_NOTIFY_CHANNEL, SchoolPointsBatchRepository, type BatchPageQuery } from "./database/school-points-batch-repository";
+import { subscribePostgresNotification } from "./database/postgres";
 import { adjustPermanentPointsInPostgresTransaction } from "./points-wallet-service";
 import { requirePlatformAdmin, SchoolServiceError } from "./school-access-service";
 import { createSchoolDomainRepository } from "./school-domain-repository";
@@ -58,8 +59,10 @@ export async function confirmSchoolPointsBatch(actorId: string, schoolId: string
     await authorize(actorId);
     return withPostgresTransaction(async (client) => {
         const repository = new SchoolPointsBatchRepository(client);
-        if (!(await repository.confirm(schoolId, id, actorId))) throw new SchoolServiceError(404, "未找到可确认的批次");
-        return requiredBatch(repository, schoolId, id, actorId);
+        await repository.confirm(schoolId, id, actorId);
+        const batch = await repository.get(schoolId, id, actorId);
+        if (!batch || batch.actorId !== actorId || batch.status === "preview") throw new SchoolServiceError(404, "未找到可确认的批次");
+        return batch;
     });
 }
 
@@ -77,10 +80,60 @@ export async function getSchoolPointsBatch(actorId: string, schoolId: string, id
     });
 }
 
+export async function getConfirmedSchoolPointsBatch(actorId: string, schoolId: string, id: string) {
+    await authorize(actorId);
+    const batch = await requiredBatch(new SchoolPointsBatchRepository({ query: postgresQuery }), schoolId, id, actorId);
+    if (batch.status === "preview") throw new SchoolServiceError(409, "积分批次尚未确认");
+    return batch;
+}
+
+export function subscribeSchoolPointsBatchCompletion(id: string, listener: () => void) {
+    return subscribePostgresNotification(
+        SCHOOL_POINTS_BATCH_NOTIFY_CHANNEL,
+        (payload) => {
+            if (payload === id) listener();
+        },
+        listener,
+    );
+}
+
 async function requiredBatch(repository: SchoolPointsBatchRepository, schoolId: string, id: string, actorId: string) {
     const batch = await repository.get(schoolId, id, actorId);
     if (!batch) throw new SchoolServiceError(404, "积分批次不存在");
     return batch;
+}
+
+// Keep the existing idle sweep interval even if a notification is lost.
+const SCHOOL_POINTS_IDLE_SWEEP_MS = 10_000;
+
+export async function runSchoolPointsBatchWhenReady(limit: number, signal: AbortSignal) {
+    if (signal.aborted) return { claimed: 0 };
+    const initial = await runSchoolPointsBatch(limit);
+    if (initial.claimed || signal.aborted) return initial;
+
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(SCHOOL_POINTS_IDLE_SWEEP_MS)]);
+    const { promise: wake, resolve } = Promise.withResolvers<void>();
+    const wakeWorker = () => resolve();
+    deadline.addEventListener("abort", wakeWorker, { once: true });
+    let unsubscribe: (() => void) | undefined;
+    try {
+        try {
+            unsubscribe = await subscribePostgresNotification(SCHOOL_POINTS_BATCH_ENQUEUED_CHANNEL, wakeWorker, wakeWorker);
+        } catch (error) {
+            console.error("School points queue subscription failed", error);
+            return initial;
+        }
+        if (signal.aborted) return initial;
+        // LISTEN only sees commits after subscription. Recheck persisted work once attached.
+        const attached = await runSchoolPointsBatch(limit);
+        if (attached.claimed || signal.aborted) return attached;
+        await wake;
+    } finally {
+        unsubscribe?.();
+        deadline.removeEventListener("abort", wakeWorker);
+    }
+    const result = signal.aborted ? initial : await runSchoolPointsBatch(limit);
+    return { ...result, waited: true };
 }
 
 export async function runSchoolPointsBatch(limit: number) {
@@ -92,9 +145,10 @@ export async function runSchoolPointsBatch(limit: number) {
             if (!target) return false;
             const { batch, item } = target;
             const member = await repository.currentTarget(batch.school_id, item.membership_id, item.user_id);
-            const before = member ? Number(member.points_balance) : undefined;
-            const amount = Number(batch.amount);
-            const next = Number(((before ?? 0) + amount).toFixed(2));
+            const before = Number(member?.points_balance ?? 0);
+            const requestedAmount = Number(batch.amount);
+            const amount = requestedAmount < 0 ? -Math.min(-requestedAmount, Math.max(0, before)) : requestedAmount;
+            const next = Number((before + amount).toFixed(2));
             const failure = !member
                 ? "已离校或学校成员已变更"
                 : member.school_status !== "active"
@@ -103,13 +157,15 @@ export async function runSchoolPointsBatch(limit: number) {
                     ? "成员身份或平台账号已停用"
                     : (batch.scope === "teacher" || batch.scope === "student") && batch.scope !== member.role
                       ? "成员角色已变化"
-                      : next < 0
-                        ? "个人永久积分不足"
-                        : next > MAX_POINT_AMOUNT
-                          ? "个人永久积分超出上限"
-                          : "";
+                      : next > MAX_POINT_AMOUNT
+                        ? "个人永久积分超出上限"
+                        : "";
             if (failure) {
-                await repository.finish(batch.id, item.user_id, { failure, before });
+                await repository.finish(batch.id, item.user_id, { failure, before: member ? before : undefined });
+                return true;
+            }
+            if (amount === 0) {
+                await repository.finish(batch.id, item.user_id, { before, after: before, recordId: null });
                 return true;
             }
             const wallet = await adjustPermanentPointsInPostgresTransaction(client, {

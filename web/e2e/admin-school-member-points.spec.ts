@@ -219,18 +219,48 @@ test("按范围预览、执行并查询学校积分批次", async ({ browser, pa
         expect(response.request().postDataJSON().membershipIds).toHaveLength(2);
         const previewData = await apiData<{ id: string }>(response);
         const preview = page.getByRole("dialog", { name: "预览积分调整" });
-        await expect(preview.getByRole("group", { name: "批次汇总" })).toContainText("预计可调整 1 人 · 预计失败 1 人 · 预计变更 -2.25 积分");
-        expect((await findMember(request, school.id, funded.id)).permanentPoints).toBe(10);
-        await preview.getByRole("button", { name: "确认执行" }).click();
+        await expect(preview.getByRole("group", { name: "批次汇总" })).toContainText("预计可调整 2 人 · 预计失败 0 人 · 预计变更 -3.25 积分");
+        const fundedAccount = await findMember(request, school.id, funded.id);
+        expect(fundedAccount.permanentPoints).toBe(10);
+        const eventsPath = `${endpoint}/${previewData.id}/events`;
+        await expectStatus(manager.request.get(eventsPath), 403);
+        await expectStatus(request.get(eventsPath), 409);
+        const lockedAccount = new Client({ connectionString: process.env.VOZEB_PRO_E2E_DATABASE_URL });
+        await lockedAccount.connect();
+        try {
+            await lockedAccount.query("BEGIN");
+            const locked = await lockedAccount.query("SELECT id FROM vozeb_pro_users WHERE id = $1 FOR UPDATE", [fundedAccount.userId]);
+            expect(locked.rowCount).toBe(1);
+            const listening = page.waitForResponse((event) => new URL(event.url()).pathname === eventsPath && event.ok());
+            const confirm = preview.getByRole("button", { name: "确认执行" });
+            await confirm.click();
+            await listening;
+            await expect(confirm).toHaveAttribute("aria-busy", "true");
+            await expect(page.getByRole("dialog", { name: "积分批次结果" })).toHaveCount(0);
+            await expect(preview.getByText(/处理中|待处理/)).toHaveCount(0);
+            if (testInfo.project.name === "chromium") {
+                await preview.getByRole("button", { name: "关闭", exact: true }).last().click();
+                await page.getByRole("button", { name: "积分批次记录" }).click();
+                const runningHistory = page.getByRole("dialog", { name: "积分批次记录" });
+                await runningHistory.getByRole("textbox", { name: "批次号" }).fill(previewData.id);
+                await runningHistory.getByRole("button", { name: "查询" }).click();
+                const reconnecting = page.waitForResponse((event) => new URL(event.url()).pathname === eventsPath && event.ok());
+                await runningHistory.getByRole("button", { name: "查看明细" }).click();
+                await reconnecting;
+                await expect(page.getByRole("dialog", { name: "积分批次结果" })).toHaveCount(0);
+            }
+        } finally {
+            await lockedAccount.end();
+        }
         const result = page.getByRole("dialog", { name: "积分批次结果" });
-        await expect(result).toBeVisible();
-        await expect.poll(async () => (await apiData<{ batch: { status: string } }>(await request.get(`${endpoint}/${previewData.id}`))).batch.status, { timeout: 30_000 }).toBe("completed");
-        await result.getByRole("button", { name: "刷新批次" }).click();
-        await expect(result.getByRole("status")).toContainText("成功 1 · 失败 1 · 待处理 0 · 实际变更 -2.25 积分");
+        await expect(result).toBeVisible({ timeout: 30_000 });
+        await expect(result.getByRole("status")).toContainText("成功 2 · 失败 0 · 实际变更 -3.25 积分");
+        await expect(result.getByText(/处理中|待处理/)).toHaveCount(0);
         await expect(result.getByText("变更前 10 · 变更后 7.75")).toBeVisible();
+        await expect(result.getByText("变更前 1 · 变更后 0")).toBeVisible();
         await result.getByRole("checkbox", { name: "仅看失败账号" }).check();
-        await expect(result.getByRole("article")).toHaveCount(1);
-        await expect(result.getByRole("article").getByText("个人永久积分不足")).toBeVisible();
+        await expect(result.getByText("暂无匹配明细")).toBeVisible();
+        await expect(result.getByRole("article")).toHaveCount(0);
         await expectDialogWithinViewport(result);
         const detailSummary = await result.getByRole("group", { name: "批次汇总" }).locator("p").allTextContents();
         await result.getByRole("button", { name: "关闭", exact: true }).last().click();
@@ -243,8 +273,8 @@ test("按范围预览、执行并查询学校积分批次", async ({ browser, pa
         await expectDialogWithinViewport(history);
         await history.getByRole("button", { name: "查看明细" }).click();
         await expect(result.getByText("变更前 10 · 变更后 7.75")).toBeVisible();
-        await expect(result.getByText("个人永久积分不足")).toBeVisible();
-        await expect(result.getByText(/流水号/)).toBeVisible();
+        await expect(result.getByText("变更前 1 · 变更后 0")).toBeVisible();
+        await expect(result.getByText(/流水号/)).toHaveCount(2);
         await expect(result.getByRole("status")).toContainText("已完成");
         await expectNoHorizontalOverflow(page, `${testInfo.project.name} school points batch`);
     } finally {
