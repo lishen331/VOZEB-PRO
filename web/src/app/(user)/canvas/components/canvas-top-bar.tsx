@@ -97,7 +97,7 @@ export function CanvasTopBar({
                         menu={{
                             onClick: () => setMenuOpen(false),
                             items: [
-                                { key: "workbench", icon: <LayoutGrid className="size-4" />, label: "我的画布", onClick: onWorkbench },
+                                { key: "workbench", icon: <LayoutGrid className="size-4" />, label: practice ? "返回无限练习" : "我的画布", onClick: onWorkbench },
                                 { key: "docs", icon: <BookOpen className="size-4" />, label: "使用帮助", onClick: () => window.location.assign("/help?section=canvas") },
                                 { type: "divider" },
                                 { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
