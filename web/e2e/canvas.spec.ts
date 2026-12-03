@@ -58,6 +58,24 @@ test("administrator Canvas child controls persist and independently gate image a
         await expect(page.getByRole("textbox", { name: "输入自定义视频清晰度" })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "选择视频清晰度 720P", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "选择视频清晰度 1080P", exact: true })).toHaveCount(0);
+
+        // The account grant is tested against real session identities in the route tests.
+        // Inject only the returned flag here to isolate the browser-side control behavior.
+        await page.route("**/api/auth/session", async (route) => {
+            const response = await route.fetch();
+            await route.fulfill({ response, json: { ...(await response.json()), canvasVideo1080p: true } });
+        });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await openVideo().click();
+        const fullHd = page.getByRole("button", { name: "选择视频清晰度 1080P", exact: true });
+        await expect(fullHd).toBeVisible();
+        await expect(page.getByRole("button", { name: "选择视频清晰度 720P", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "打开视频自定义像素尺寸", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "输入自定义视频清晰度" })).toHaveCount(0);
+        await fullHd.click();
+        await expect(openVideo()).toContainText("1080P");
+        await page.unroute("**/api/auth/session");
+
         await page.goto("/admin?section=plugins", { waitUntil: "domcontentloaded" });
         await changeFlag("图片4K及自定义像素入口", false);
         await changeFlag("视频1080P及自定义清晰度入口", true);

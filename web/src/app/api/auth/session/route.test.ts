@@ -30,6 +30,8 @@ import { GET } from "./route";
 describe("public session route before installation", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.unstubAllEnvs();
+        mocks.getCurrentUser.mockResolvedValue(null);
         mocks.getInstallStatus.mockResolvedValue({
             ready: false,
             firstAdminRequired: false,
@@ -79,6 +81,30 @@ describe("public session route before installation", () => {
         expect(body.settings).not.toHaveProperty("systemChannels");
         expect(mocks.serializePublicSettings).not.toHaveBeenCalled();
         expect(mocks.serializePublicIdentitySettings).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ["0020", "0020", true],
+        ["20", "0020", true],
+        ["0020", "0009", false],
+        ["0020", null, false],
+        [undefined, "0020", false],
+        ["0020,0009", "0020", false],
+        ["0", "0000", false],
+    ] as const)("isolates the 1080P preset (configured %s, session %s)", async (configured, accountId, expected) => {
+        vi.stubEnv("VOZEB_PRO_CANVAS_VIDEO_1080P_ACCOUNT_ID", configured);
+        const user = accountId ? { id: "user-fixture", accountId, role: "user" } : null;
+        mocks.getCurrentUser.mockResolvedValue(user);
+        mocks.getInstallStatus.mockResolvedValue({ ready: true, database: { healthy: true, schemaReady: true } });
+        mocks.serializeCurrentUser.mockReturnValue(user);
+        mocks.serializePublicIdentitySettings.mockReturnValue({ featureModules: { "canvas-ui-video-custom-resolution": false } });
+
+        const response = await GET();
+        const payload = await response.json();
+        expect(payload.canvasVideo1080p === true).toBe(expected);
+        expect(payload.settings.featureModules["canvas-ui-video-custom-resolution"]).toBe(false);
+        expect(payload).not.toHaveProperty("VOZEB_PRO_CANVAS_VIDEO_1080P_ACCOUNT_ID");
+        if (expected) expect(response.headers.get("cache-control")).toBe("private, no-store");
     });
 
     it("checks installation before loading settings for an anonymous installed session", async () => {
