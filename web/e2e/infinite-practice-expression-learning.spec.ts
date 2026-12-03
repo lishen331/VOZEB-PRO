@@ -222,7 +222,7 @@ test("表情参考可以点击、拖入、粘贴和载入示例图且不触发�
                 ({ type, bytes }) => {
                     const transfer = new DataTransfer();
                     transfer.items.add(new File([Uint8Array.from(bytes)], `${type}.png`, { type: "image/png" }));
-                    if (type === "drop") document.querySelector("[data-expression-source-drop]")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+                    if (type === "drop") document.querySelector("[data-practice-source-drop]")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
                     else document.body.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }));
                 },
                 { type, bytes: [...pixel] },

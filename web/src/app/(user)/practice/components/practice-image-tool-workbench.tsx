@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Eraser, ImagePlus, LoaderCircle, Save, Sparkles, WandSparkles } from "lucide-react";
 import { App } from "@/components/gamma-ui/gamma-ant-app";
@@ -15,6 +15,7 @@ import { PracticeReversePromptStudyDeck } from "./practice-reverse-prompt-study-
 import { PracticeReversePromptHistoryDrawer, REVERSE_PROMPT_MODES, restoreReversePromptHistoryView } from "./practice-reverse-prompt-history-drawer";
 import { PracticeReversePromptTrial } from "./practice-reverse-prompt-trial";
 import { PracticeAssetPicker } from "./practice-asset-picker";
+import { PRACTICE_SOURCE_SAMPLE, PracticeSourceUploadEmpty, usePracticeSourceDrop } from "./practice-source-upload";
 import { getPracticeImageToolConfig, LOCAL_EDIT_HISTORY_LIMIT, type LocalEditPracticeRecord, type PracticeImageToolId } from "@/lib/practice-image-tools";
 import { canvasReadableImageUrl } from "@/lib/browser-media-url";
 import { parseServerMediaUrl } from "@/services/server-media-storage";
@@ -45,8 +46,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
     const [expressionHistory, setExpressionHistory] = useState<ExpressionPracticeRecord[]>([]);
     const [expressionDirty, setExpressionDirty] = useState(false);
     const expressionSubmitting = useRef(false);
-    const expressionUploading = useRef(false);
-    const [expressionDragging, setExpressionDragging] = useState(false);
+    const sourceUploading = useRef(false);
     const [source, setSource] = useState<UploadedImage | null>(null);
     const [prompt, setPrompt] = useState("");
     const [mode, setMode] = useState<(typeof REVERSE_PROMPT_MODES)[number]["id"]>("general");
@@ -238,11 +238,11 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
         if (mask) mask.getContext("2d")?.clearRect(0, 0, mask.width, mask.height);
     };
 
-    const expressionSourceBlocked = busy || trialBusy || uploading || restoring || emotionDialogOpen;
+    const sourceBlocked = busy || trialBusy || uploading || restoring || emotionDialogOpen;
     const chooseFile = async (input?: File | string) => {
-        if (!input || restoring || (reverse && (busy || trialBusy || uploading)) || (expressionTool && (expressionSourceBlocked || expressionUploading.current))) return;
+        if (!input || sourceBlocked || sourceUploading.current) return;
         if (typeof input !== "string" && !input.type.startsWith("image/")) return message.error("请选择图片文件");
-        if (expressionTool) expressionUploading.current = true;
+        sourceUploading.current = true;
         setUploading(true);
         setError("");
         try {
@@ -250,25 +250,12 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
         } catch (cause) {
             message.error(cause instanceof Error ? cause.message : "图片上传失败");
         } finally {
-            if (expressionTool) expressionUploading.current = false;
+            sourceUploading.current = false;
             setUploading(false);
         }
     };
 
-    const pasteExpressionSource = useEffectEvent((event: ClipboardEvent) => {
-        if (event.defaultPrevented || expressionSourceBlocked || expressionUploading.current) return;
-        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select"))) return;
-        const image = Array.from(event.clipboardData?.files ?? []).find((file) => file.type.startsWith("image/"));
-        if (!image) return;
-        event.preventDefault();
-        void chooseFile(image);
-    });
-    useEffect(() => {
-        if (!expressionTool) return;
-        const onPaste = (event: ClipboardEvent) => pasteExpressionSource(event);
-        window.addEventListener("paste", onPaste);
-        return () => window.removeEventListener("paste", onPaste);
-    }, [expressionTool]);
+    const sourceDrop = usePracticeSourceDrop(reverse || localEdit || expressionTool, sourceBlocked, chooseFile);
 
     const readPointer = (event: ReactPointerEvent<HTMLCanvasElement>) => {
         const canvas = event.currentTarget;
@@ -536,31 +523,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                             event.currentTarget.value = "";
                         }}
                     />
-                    <div
-                        className={expressionDragging ? "rounded-xl ring-2 ring-[var(--gm-accent)]" : undefined}
-                        {...(expressionTool
-                            ? {
-                                  "data-expression-source-drop": true,
-                                  onDragOver: (event: React.DragEvent<HTMLDivElement>) => {
-                                      if (!event.dataTransfer.types.includes("Files")) return;
-                                      event.preventDefault();
-                                      event.dataTransfer.dropEffect = expressionSourceBlocked ? "none" : "copy";
-                                      if (!expressionSourceBlocked) setExpressionDragging(true);
-                                  },
-                                  onDragLeave: (event: React.DragEvent<HTMLDivElement>) => {
-                                      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setExpressionDragging(false);
-                                  },
-                                  onDrop: (event: React.DragEvent<HTMLDivElement>) => {
-                                      if (!event.dataTransfer.files.length) return;
-                                      event.preventDefault();
-                                      setExpressionDragging(false);
-                                      if (expressionSourceBlocked || expressionUploading.current) return;
-                                      if (event.dataTransfer.files.length !== 1) return void message.error("请一次拖入一张图片");
-                                      void chooseFile(event.dataTransfer.files[0]);
-                                  },
-                              }
-                            : { className: "contents" })}
-                    >
+                    <div {...sourceDrop.handlers} className={sourceDrop.dragging ? "rounded-xl ring-2 ring-[var(--gm-accent)]" : undefined}>
                         {source ? (
                             <div className="relative overflow-hidden rounded-xl border border-[var(--gm-border)] bg-black/5">
                                 <img
@@ -613,24 +576,8 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                                 ) : null}
                                 {toolId === "local-edit" ? <span className="absolute left-2 top-2 rounded bg-black/60 px-2 py-1 text-xs text-white">涂抹要修改的区域</span> : null}
                             </div>
-                        ) : expressionTool ? (
-                            <div className="flex min-h-56 flex-col justify-center gap-3 rounded-xl border border-dashed border-[var(--gm-border-strong)] bg-[var(--gm-wash)]/30 p-4 text-center text-sm text-[var(--gm-text-2)]">
-                                <button
-                                    type="button"
-                                    disabled={expressionSourceBlocked}
-                                    onClick={() => fileRef.current?.click()}
-                                    className="flex flex-col items-center gap-2 rounded-lg py-2 hover:text-[var(--gm-accent)] disabled:cursor-not-allowed"
-                                    aria-label="选择图片"
-                                >
-                                    {uploading ? <LoaderCircle className="size-6 animate-spin" /> : <ImagePlus className="size-6" />}
-                                    <strong>{uploading ? "图片上传中" : "拖入或点击上传一张图片"}</strong>
-                                    <span className="text-xs">支持 JPG / PNG / WebP · 也可以直接 Ctrl+V 粘贴截图</span>
-                                    <span className="rounded-lg border border-[var(--gm-border)] px-3 py-1">选择图片</span>
-                                </button>
-                                <GammaButton className="self-center" size="sm" variant="outline" disabled={expressionSourceBlocked} onClick={() => void chooseFile("/style-thumbs/realistic.jpg")}>
-                                    用示例图试试
-                                </GammaButton>
-                            </div>
+                        ) : reverse || localEdit || expressionTool ? (
+                            <PracticeSourceUploadEmpty blocked={sourceBlocked} uploading={uploading} onChoose={() => fileRef.current?.click()} onSample={() => void chooseFile(PRACTICE_SOURCE_SAMPLE)} />
                         ) : (
                             <button
                                 type="button"
@@ -668,7 +615,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                             </GammaButton>
                             <PracticeAssetPicker disabled={uploading || busy || trialBusy || restoring} onSelect={replaceSource} label="从个人素材库选择" />
                             {expressionTool ? (
-                                <GammaButton size="sm" variant="outline" disabled={expressionSourceBlocked} onClick={() => void chooseFile("/style-thumbs/realistic.jpg")}>
+                                <GammaButton size="sm" variant="outline" disabled={sourceBlocked} onClick={() => void chooseFile(PRACTICE_SOURCE_SAMPLE)}>
                                     用示例图试试
                                 </GammaButton>
                             ) : null}
