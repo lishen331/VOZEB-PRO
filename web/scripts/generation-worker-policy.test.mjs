@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nextGenerationWorkerPollPolicy } from "./generation-worker-policy.mjs";
+import { nextGenerationWorkerPollPolicy, schoolPointsWorkerDelayMs } from "./generation-worker-policy.mjs";
 
 describe("generation worker polling policy", () => {
     it("backs idle lanes off from two seconds to a ten second ceiling", () => {
@@ -28,5 +28,17 @@ describe("generation worker polling policy", () => {
 
     it("does not shorten an explicitly configured longer idle interval", () => {
         expect(nextGenerationWorkerPollPolicy({ claimed: 0, idleBatches: 2, baseIdleDelayMs: 30_000 })).toEqual({ delayMs: 30_000, idleBatches: 3 });
+    });
+});
+
+describe("school points worker scheduling", () => {
+    it("continues immediately after any work or a completed server wait", () => {
+        expect(schoolPointsWorkerDelayMs({ claimed: 10 })).toBe(0);
+        expect(schoolPointsWorkerDelayMs({ claimed: 1 })).toBe(0);
+        expect(schoolPointsWorkerDelayMs({ claimed: 0, waited: true })).toBe(0);
+    });
+
+    it("retains the idle sweep when an app cannot wait for notifications", () => {
+        expect(schoolPointsWorkerDelayMs({ claimed: 0 })).toBe(10_000);
     });
 });

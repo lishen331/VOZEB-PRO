@@ -2,6 +2,8 @@ import type { SchoolPointsBatchItem, SchoolPointsBatchScope, SchoolPointsBatchSu
 import type { QueryExecutor } from "./postgres";
 
 export type BatchPageQuery = { page?: number; id?: string; from?: string; to?: string; filter?: "issues" | "failed" };
+export const SCHOOL_POINTS_BATCH_ENQUEUED_CHANNEL = "vozeb_school_points_batch_enqueued";
+export const SCHOOL_POINTS_BATCH_NOTIFY_CHANNEL = "vozeb_school_points_batch_completed";
 export const SCHOOL_POINTS_BATCH_PAGE_SIZE = 20;
 
 type BatchRecord = {
@@ -41,7 +43,8 @@ const SUMMARY = `SELECT b.*, s.* FROM targets b CROSS JOIN LATERAL (
     SELECT count(*)::int AS total,
            count(*) FILTER (WHERE preview_issue IS NULL)::int AS estimated,
            (count(*) * b.amount)::text AS planned,
-           (count(*) FILTER (WHERE preview_issue IS NULL) * b.amount)::text AS estimated_delta,
+           coalesce(sum(CASE WHEN b.amount < 0 THEN greatest(b.amount, -greatest(preview_balance, 0)) ELSE b.amount END)
+               FILTER (WHERE preview_issue IS NULL), 0)::text AS estimated_delta,
            count(*) FILTER (WHERE status = 'success')::int AS successful,
            count(*) FILTER (WHERE status = 'failed')::int AS failed,
            coalesce(sum(after_balance - before_balance) FILTER (WHERE status = 'success'), 0)::text AS actual
@@ -70,8 +73,7 @@ export class SchoolPointsBatchRepository {
             ), inserted AS (
                 INSERT INTO school_points_batch_items (batch_id, user_id, membership_id, account_id, username, display_name, preview_balance, preview_issue)
                 SELECT $1, user_id, id, account_id::text, username, display_name, points_balance,
-                    CASE WHEN points_balance + $5::numeric < 0 THEN '个人永久积分不足'
-                         WHEN points_balance + $5::numeric > $6::numeric THEN '个人永久积分超出上限' END
+                    CASE WHEN points_balance + $5::numeric > $6::numeric THEN '个人永久积分超出上限' END
                 FROM members WHERE member_status = 'active' AND account_status = 'active'
                 RETURNING 1
             ) SELECT (SELECT count(*)::int FROM members) AS matched, (SELECT count(*)::int FROM inserted) AS included`,
@@ -110,8 +112,8 @@ export class SchoolPointsBatchRepository {
     }
 
     async confirm(schoolId: string, id: string, actorId: string) {
-        const { rowCount } = await this.db.query("UPDATE school_points_batches SET confirmed_at = coalesce(confirmed_at, now()) WHERE school_id = $1 AND id = $2 AND actor_id = $3", [schoolId, id, actorId]);
-        return Boolean(rowCount);
+        const { rowCount } = await this.db.query("UPDATE school_points_batches SET confirmed_at = now() WHERE school_id = $1 AND id = $2 AND actor_id = $3 AND confirmed_at IS NULL", [schoolId, id, actorId]);
+        if (rowCount) await this.db.query("SELECT pg_notify($1, $2)", [SCHOOL_POINTS_BATCH_ENQUEUED_CHANNEL, id]);
     }
 
     async claimNext() {
@@ -133,14 +135,15 @@ export class SchoolPointsBatchRepository {
         return rows[0];
     }
 
-    async finish(batchId: string, userId: string, result: { failure: string; before?: number } | { before: number; after: number; recordId: string; executedAt: string }) {
+    async finish(batchId: string, userId: string, result: { failure: string; before?: number } | { before: number; after: number; recordId: string | null; executedAt?: string }) {
         const failed = "failure" in result;
         await this.db.query(
             `UPDATE school_points_batch_items SET status = $3, failure = $4, before_balance = $5::numeric, after_balance = $6::numeric,
              record_id = $7, executed_at = coalesce($8::timestamptz, now()) WHERE batch_id = $1 AND user_id = $2`,
-            [batchId, userId, failed ? "failed" : "success", failed ? result.failure : null, result.before ?? null, failed ? (result.before ?? null) : result.after, failed ? null : result.recordId, failed ? null : result.executedAt],
+            [batchId, userId, failed ? "failed" : "success", failed ? result.failure : null, result.before ?? null, failed ? (result.before ?? null) : result.after, failed ? null : result.recordId, failed ? null : (result.executedAt ?? null)],
         );
-        await this.db.query("UPDATE school_points_batches SET completed_at = now() WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM school_points_batch_items WHERE batch_id = $1 AND status = 'pending')", [batchId]);
+        const { rowCount } = await this.db.query("UPDATE school_points_batches SET completed_at = now() WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM school_points_batch_items WHERE batch_id = $1 AND status = 'pending')", [batchId]);
+        if (rowCount) await this.db.query("SELECT pg_notify($1, $2)", [SCHOOL_POINTS_BATCH_NOTIFY_CHANNEL, batchId]);
     }
 }
 

@@ -274,7 +274,7 @@ function Get-Boundary($route) {
 function Get-Purpose($route) {
     if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
-    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，逐账号提交并恢复待处理明细" }
+    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，`?wait=1` 支持空闲等待入队通知，逐账号提交并恢复待处理明细" }
     if ($route.path -eq "/api/admin/schools/[id]/members") { return "按学校分页查询成员；批量调整所选成员个人永久积分并记录流水" }
     if ($route.path -eq "/api/admin/works") { return "按来源、置顶与展示调整状态组合查询作品并分页；创建官方或模拟用户草稿，批量导入按行携带展示身份、作者名及幂等标识" }
     if ($route.path -eq "/api/admin/works/[id]") { return "读取官方作品当前版本、封面和有序媒体；更新官方草稿、展示身份及模拟用户昵称，或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间" }
