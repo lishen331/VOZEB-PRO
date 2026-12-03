@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-11-28。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **449** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-03。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **449** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -220,7 +220,7 @@
 | POST | `/api/auth/password/reset` | 公开 | [route.ts](web/src/app/api/auth/password/reset/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 密码 / 重置：提交/执行 |
 | PATCH | `/api/auth/profile` | 用户 | [route.ts](web/src/app/api/auth/profile/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 个人资料：更新 |
 | POST | `/api/auth/register` | 公开 | [route.ts](web/src/app/api/auth/register/route.ts) | [referral-service](web/src/lib/server/referral-service.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 注册：提交/执行 |
-| GET | `/api/auth/session` | 公开 | [route.ts](web/src/app/api/auth/session/route.ts) | [install-status](web/src/lib/server/install-status.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 会话与公开配置：查询 |
+| GET | `/api/auth/session` | 公开 | [route.ts](web/src/app/api/auth/session/route.ts) | [install-status](web/src/lib/server/install-status.ts)<br>[store](web/src/lib/auth/store.ts)<br>[canvas-ui-features](web/src/lib/canvas-ui-features.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 会话与公开配置：查询 |
 
 ### `billing`（11）
 

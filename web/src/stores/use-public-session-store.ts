@@ -32,6 +32,7 @@ export type PublicSiteSettings = {
 
 type PublicSessionPayload = {
     user?: LocalUser | null;
+    canvasVideo1080p?: boolean;
     install?: { firstAdminRequired?: boolean; database?: { healthy?: boolean } };
     settings?: PublicSystemSettings & { site?: PublicSiteSettings };
 };

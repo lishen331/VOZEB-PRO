@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getFreshAuthSettings } from "@/lib/auth/store";
+import { publicCanvasFeatureModules } from "@/lib/canvas-ui-features";
 import { loginHref } from "@/lib/login-navigation";
 import { getInstallStatus } from "@/lib/server/install-status";
 import { getAuthenticatedPageAccess } from "@/lib/server/page-access";
@@ -33,5 +34,5 @@ async function loadHomeNavigation() {
     const schoolContext = await getSchoolContextForUser(user.id);
     const activeSchoolId = schoolContext?.school.status === "active" && schoolContext.membership.status === "active" ? schoolContext.school.id : undefined;
     const menuPermissions = await getUserNavigationMenuPermissions(user.id, activeSchoolId);
-    return { featureModules: settings.featureModules, menuPermissions, schoolContext };
+    return { featureModules: publicCanvasFeatureModules(settings.featureModules), menuPermissions, schoolContext };
 }
