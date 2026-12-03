@@ -18,6 +18,15 @@ describe("workspace sidebar", () => {
         expect(sidebar).not.toContain("window.location.host");
     });
 
+    it("fills the viewport only for practice canvas project routes", () => {
+        expect(isFullscreenWorkspacePath("/practice/canvas/practice-one")).toBe(true);
+        expect(isFullscreenWorkspacePath("/practice/canvas/practice-one/history")).toBe(true);
+        expect(isFullscreenWorkspacePath("/practice")).toBe(false);
+        expect(isFullscreenWorkspacePath("/practice/canvas")).toBe(false);
+        expect(isFullscreenWorkspacePath("/practice/canvas/")).toBe(false);
+        expect(isFullscreenWorkspacePath("/practice/multi-angle")).toBe(false);
+    });
+
     it("opens Canvas and drama project details as full-screen workspaces only", () => {
         expect(isFullscreenWorkspacePath("/canvas/canvas-one")).toBe(true);
         expect(isFullscreenWorkspacePath("/canvas/canvas-one/history")).toBe(true);
