@@ -59,13 +59,25 @@ test("administrator Canvas child controls persist and independently gate image a
         await expect(page.getByRole("button", { name: "选择视频清晰度 720P", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "选择视频清晰度 1080P", exact: true })).toHaveCount(0);
 
-        // The account grant is tested against real session identities in the route tests.
-        // Inject only the returned flag here to isolate the browser-side control behavior.
-        await page.route("**/api/auth/session", async (route) => {
-            const response = await route.fetch();
-            await route.fulfill({ response, json: { ...(await response.json()), canvasVideo1080p: true } });
-        });
+        const session = await (await request.get("/api/auth/session")).json();
+        expect(session.canvasVideo1080p).toBeUndefined();
+        await page.goto("/admin?section=plugins", { waitUntil: "domcontentloaded" });
+        const saveAccount = async (accountId: string) => {
+            const field = page.getByRole("textbox", { name: "视频 1080P 单账号例外" });
+            await field.fill(accountId);
+            const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api/admin/settings");
+            await page.getByRole("button", { name: "保存单账号 1080P", exact: true }).click();
+            const response = await saved;
+            expect(response.ok(), await response.text()).toBe(true);
+        };
+        await saveAccount(session.user.accountId);
         await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page.getByRole("textbox", { name: "视频 1080P 单账号例外" })).toHaveValue(session.user.accountId);
+        const granted = await (await request.get("/api/auth/session")).json();
+        expect(granted.canvasVideo1080p).toBe(true);
+        expect(granted.settings.featureModules[videoKey]).toBe(false);
+        expect(granted.settings.featureModules).not.toHaveProperty(`canvas-ui-video-1080p-account:${session.user.accountId}`);
+        await page.goto(`/canvas/${project.id}`, { waitUntil: "domcontentloaded" });
         await openVideo().click();
         const fullHd = page.getByRole("button", { name: "选择视频清晰度 1080P", exact: true });
         await expect(fullHd).toBeVisible();
@@ -74,9 +86,10 @@ test("administrator Canvas child controls persist and independently gate image a
         await expect(page.getByRole("textbox", { name: "输入自定义视频清晰度" })).toHaveCount(0);
         await fullHd.click();
         await expect(openVideo()).toContainText("1080P");
-        await page.unroute("**/api/auth/session");
-
         await page.goto("/admin?section=plugins", { waitUntil: "domcontentloaded" });
+        await expect(page.getByRole("textbox", { name: "视频 1080P 单账号例外" })).toHaveValue(session.user.accountId);
+        await saveAccount("");
+        expect((await (await request.get("/api/auth/session")).json()).canvasVideo1080p).toBeUndefined();
         await changeFlag("图片4K及自定义像素入口", false);
         await changeFlag("视频1080P及自定义清晰度入口", true);
         await page.goto(`/canvas/${project.id}`, { waitUntil: "domcontentloaded" });
