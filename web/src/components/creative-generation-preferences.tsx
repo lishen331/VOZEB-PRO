@@ -267,6 +267,7 @@ export function CreativeGenerationPreferences({
     showCount = true,
     allowCustomResolution,
     canvasResolutionPresets = false,
+    canvasVideo1080p = false,
     videoReferenceContent,
     videoModeContent,
     onOpenChange,
@@ -290,6 +291,7 @@ export function CreativeGenerationPreferences({
     showCount?: boolean;
     allowCustomResolution?: boolean;
     canvasResolutionPresets?: boolean;
+    canvasVideo1080p?: boolean;
     videoReferenceContent?: ReactNode;
     videoModeContent?: ReactNode;
     onOpenChange?: (open: boolean) => void;
@@ -385,6 +387,7 @@ export function CreativeGenerationPreferences({
                         showCount={showCount}
                         allowCustomResolution={allowCustomResolution}
                         canvasResolutionPresets={canvasResolutionPresets}
+                        canvasVideo1080p={canvasVideo1080p}
                         videoReferenceContent={videoReferenceContent}
                         videoModeContent={videoModeContent}
                         onChange={onChange}
@@ -417,6 +420,7 @@ function PreferencePanel({
     showCount,
     allowCustomResolution,
     canvasResolutionPresets,
+    canvasVideo1080p,
     videoReferenceContent,
     videoModeContent,
     onChange,
@@ -429,6 +433,7 @@ function PreferencePanel({
     showCount: boolean;
     allowCustomResolution?: boolean;
     canvasResolutionPresets?: boolean;
+    canvasVideo1080p?: boolean;
     videoReferenceContent?: ReactNode;
     videoModeContent?: ReactNode;
     onChange: (patch: CreativeGenerationPreferencePatch) => void;
@@ -436,7 +441,8 @@ function PreferencePanel({
     const ratios = generationRatioOptions(capability, capabilityProfile);
     const resolutions = generationResolutionOptions(capability, capabilityProfile);
     const showCanvasHighResolution = allowCustomResolution === true;
-    const qualityOptions = canvasResolutionPresets ? canvasVisibleResolutionOptions(capability, resolutions, showCanvasHighResolution) : resolutions;
+    const showHighResolutionPreset = showCanvasHighResolution || (capability === "video" && canvasVideo1080p === true);
+    const qualityOptions = canvasResolutionPresets ? canvasVisibleResolutionOptions(capability, resolutions, showHighResolutionPreset) : resolutions;
     const imageResolutions = canvasResolutionPresets ? canvasVisibleResolutionOptions("image", imageResolutionOptions, showCanvasHighResolution) : imageResolutionOptions;
     const durationOptions = generationDurationOptions(capabilityProfile);
     const selectedSize = capability === "image" ? preferences.image?.size || "auto" : preferences.video?.size || "auto";

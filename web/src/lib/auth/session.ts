@@ -6,6 +6,7 @@ import { authorizedWorkerUserId } from "@/lib/server/maintenance-auth";
 import { adminDutiesFromMenuPermissions } from "@/components/admin/admin-sections";
 import { getPlatformAdminMenuPermissions } from "@/lib/server/platform-admin-menu-service";
 import { getTrustedProxyHops } from "@/lib/server/trusted-proxy";
+import { publicCanvasFeatureModules } from "@/lib/canvas-ui-features";
 import { parseSessionCookie } from "./store-normalizers";
 import { channelEnabledForSurface, resolveExplicitReferenceCapabilities } from "@/lib/model-routing-config";
 
@@ -141,7 +142,7 @@ export function serializePublicIdentitySettings(settings: AuthSettings) {
         },
         registrationEnabled: false,
         emailRegistrationEnabled: settings.emailRegistrationEnabled,
-        featureModules: { ...settings.featureModules },
+        featureModules: publicCanvasFeatureModules(settings.featureModules),
     };
 }
 

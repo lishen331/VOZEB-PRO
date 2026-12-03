@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS_UI_FEATURES, isCanvasUiFeatureEnabled } from "./canvas-ui-features";
+import { canvasVideo1080pAccount, publicCanvasFeatureModules, setCanvasVideo1080pAccount, CANVAS_UI_FEATURES, isCanvasUiFeatureEnabled } from "./canvas-ui-features";
 import { normalizeFeatureModuleSettings } from "./feature-modules";
 
 describe("Canvas custom resolution visibility", () => {
@@ -20,4 +20,15 @@ describe("Canvas custom resolution visibility", () => {
     it("does not let a missing session enable custom input", () => {
         expect(isCanvasUiFeatureEnabled(undefined, CANVAS_UI_FEATURES.imageCustomResolution)).toBe(false);
     });
+});
+
+it("persists one Canvas 1080P account and supports replacing or clearing it without touching global flags", () => {
+    const original = normalizeFeatureModuleSettings({ "canvas-ui-video-custom-resolution": false });
+    const first = normalizeFeatureModuleSettings(setCanvasVideo1080pAccount(original, 20));
+    const replaced = normalizeFeatureModuleSettings(setCanvasVideo1080pAccount(first, 9));
+    expect(canvasVideo1080pAccount(first)).toBe("0020");
+    expect(canvasVideo1080pAccount(replaced)).toBe("0009");
+    expect(canvasVideo1080pAccount({ ...first, ...replaced })).toBe("");
+    expect(setCanvasVideo1080pAccount(replaced, undefined)).toEqual(original);
+    expect(publicCanvasFeatureModules(first)).toEqual(original);
 });

@@ -38,6 +38,7 @@ export function CanvasVideoSettingsPopover({ config, capabilityProfile: capabili
     const theme = canvasThemes[useCanvasColorTheme().theme];
     const responsivePlacement = useCreativeComposerPopoverPlacement(placement);
     const customResolutionEnabled = usePublicSessionStore((state) => isCanvasUiFeatureEnabled(state.payload?.settings?.featureModules, CANVAS_UI_FEATURES.videoCustomResolution));
+    const canvasVideo1080p = usePublicSessionStore((state) => !!state.payload?.user && state.payload.canvasVideo1080p === true);
     const { modal } = App.useApp();
     const capabilityProfile = capabilityProfileOverride || canvasModelCapabilityProfile(config);
 
@@ -70,6 +71,7 @@ export function CanvasVideoSettingsPopover({ config, capabilityProfile: capabili
             capability="video"
             allowCustomResolution={customResolutionEnabled}
             canvasResolutionPresets
+            canvasVideo1080p={canvasVideo1080p}
             preferences={preferences}
             capabilityProfile={capabilityProfile}
             triggerLabel={summary}

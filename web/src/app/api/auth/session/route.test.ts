@@ -30,6 +30,7 @@ import { GET } from "./route";
 describe("public session route before installation", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getCurrentUser.mockResolvedValue(null);
         mocks.getInstallStatus.mockResolvedValue({
             ready: false,
             firstAdminRequired: false,
@@ -79,6 +80,30 @@ describe("public session route before installation", () => {
         expect(body.settings).not.toHaveProperty("systemChannels");
         expect(mocks.serializePublicSettings).not.toHaveBeenCalled();
         expect(mocks.serializePublicIdentitySettings).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ["0020", "0020", true],
+        ["0021", "0021", true],
+        ["0020", "0009", false],
+        ["0020", null, false],
+        [undefined, "0020", false],
+        ["0020,0009", "0020", false],
+        ["0", "0000", false],
+    ] as const)("isolates the 1080P preset (configured %s, session %s)", async (configured, accountId, expected) => {
+        mocks.getAuthSettings.mockResolvedValue({ featureModules: configured ? { [`canvas-ui-video-1080p-account:${configured}`]: true } : {} });
+        const user = accountId ? { id: "user-fixture", accountId, role: "user" } : null;
+        mocks.getCurrentUser.mockResolvedValue(user);
+        mocks.getInstallStatus.mockResolvedValue({ ready: true, database: { healthy: true, schemaReady: true } });
+        mocks.serializeCurrentUser.mockReturnValue(user);
+        mocks.serializePublicIdentitySettings.mockReturnValue({ featureModules: { "canvas-ui-video-custom-resolution": false } });
+
+        const response = await GET();
+        const payload = await response.json();
+        expect(payload.canvasVideo1080p === true).toBe(expected);
+        expect(payload.settings.featureModules["canvas-ui-video-custom-resolution"]).toBe(false);
+        expect(payload.settings.featureModules).not.toHaveProperty(`canvas-ui-video-1080p-account:${configured}`);
+        if (expected) expect(response.headers.get("cache-control")).toBe("private, no-store");
     });
 
     it("checks installation before loading settings for an anonymous installed session", async () => {

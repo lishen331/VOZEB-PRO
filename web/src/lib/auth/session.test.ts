@@ -134,7 +134,9 @@ describe("serializePublicIdentitySettings", () => {
         // A1-b：未登录/身份侧只下发引导所需的最小配置。logicalModels 与
         // systemChannels 绝不能出现，否则匿名请求又能拉走重配置。
         const settings: AuthSettings = structuredClone(DEFAULT_SETTINGS);
+        Object.assign(settings.featureModules, { "canvas-ui-video-1080p-account:0020": true });
         const result = serializePublicIdentitySettings(settings);
+        expect(result.featureModules).not.toHaveProperty("canvas-ui-video-1080p-account:0020");
 
         expect(result.site).toBeTruthy();
         expect(result).toHaveProperty("featureModules");
