@@ -253,6 +253,11 @@ const stableDiffusionOperation: ProtocolOperation = {
     supportsReferenceImage: true,
 };
 
+const wcapisBase = { apiFormat: "openai", authMode: "bearer", defaultBaseUrl: "https://ai.wcapis.com", strict: true } as const;
+const wcapisImagePath = "/v1/images/generations";
+const wcapisVideoPath = "/v1/videos";
+const wcapisTask = { queryPath: `${wcapisVideoPath}/:task_id`, taskIdField: "task_id / id / data.task_id / data.id", statusField: "status / data.status", successCodes: ["0"] };
+
 export const registeredChannelProtocolDefinitions: ChannelProtocolDefinition[] = [
     {
         id: "agnes",
@@ -485,6 +490,51 @@ export const registeredChannelProtocolDefinitions: ChannelProtocolDefinition[] =
         operations: { video: seedanceSpecialOperation },
         builtInModels: SEEDANCE_SPECIAL_MODELS.map(([id, label]) => ({ id, label, capability: "video" as const })),
         strict: true,
+    },
+    {
+        ...wcapisBase,
+        modelCatalogPaths: [],
+        id: "wcapis-gpt-image",
+        label: "WCAPIS GPT Image",
+        description: "同步生图和 PNG 编辑；多图使用 image[]。",
+        capabilities: ["image"],
+        builtInModels: [{ id: "gpt-image-2", label: "GPT Image 2", capability: "image" }],
+        operations: { image: { capability: "image", createPath: wcapisImagePath, editPath: "/v1/images/edits", resultField: "data", supportsReferenceImage: true } },
+    },
+    {
+        ...wcapisBase,
+        modelCatalogPaths: [],
+        id: "wcapis-nano-image",
+        label: "WCAPIS Nano Banana",
+        description: "JSON 异步图片；支持公网 HTTPS 参考图和任务轮询。",
+        capabilities: ["image"],
+        builtInModels: [{ id: "nano-banana2", label: "Nano Banana 2", capability: "image" }],
+        operations: {
+            image: { ...wcapisTask, capability: "image", createPath: wcapisImagePath, editPath: wcapisImagePath, resultField: "metadata.url / data.metadata.url / data", supportsReferenceImage: true, referenceRule: "参考图使用公开 HTTPS URL。" },
+        },
+    },
+    {
+        ...wcapisBase,
+        modelCatalogPaths: [],
+        id: "wcapis-seedance",
+        label: "WCAPIS Seedance",
+        description: "异步视频；使用 metadata 传递首尾帧和参考素材。",
+        capabilities: ["video"],
+        builtInModels: [{ id: "doubao-seedance-2-0-260128", label: "Seedance 2.0", capability: "video" }],
+        operations: {
+            video: {
+                ...wcapisTask,
+                capability: "video",
+                createPath: wcapisVideoPath,
+                imageToVideoPath: wcapisVideoPath,
+                resultField: "/v1/videos/:task_id/content",
+                durationRange: "4-15 秒",
+                supportsReferenceImage: true,
+                supportsReferenceVideo: true,
+                referenceRule: "参考素材使用公网 URL。",
+                requestTemplate: '{"metadata":{"content":"{{references}}"}}',
+            },
+        },
     },
     {
         id: "custom",

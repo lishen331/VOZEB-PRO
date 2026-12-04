@@ -152,13 +152,14 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
     if (globalAdaptation === "responses-unsupported") return NextResponse.json({ error: "该 GlobalAiOpc 原生文本接口不支持 Responses，已切换 Chat 兼容回退。" }, { status: 404 });
     // 兔子异步图片复用 /v1/videos，按路径会被识别成视频计费；异步图片协议改为按绑定能力（image）计费。
     const asyncImageProtocol = modelConfig?.protocol === "modelbay-image-task" || modelConfig?.protocol === "tuzi-image-task";
+    const billingPayload = (modelConfig?.protocol || channel.advancedConfig?.protocol) === "wcapis-seedance" && !isMultipart ? wcapisVideoBillingPayload(readRequestBody(contentType, requestBody.pointsPayload)) : requestBody.pointsPayload;
     const pointsRequest =
-        (asyncImageProtocol ? null : classifyPointsRequest(request.method, apiFormat, path, contentType, requestBody.pointsPayload, settings.generationPointMultipliers)) ||
+        (asyncImageProtocol ? null : classifyPointsRequest(request.method, apiFormat, path, contentType, billingPayload, settings.generationPointMultipliers)) ||
         classifyConfiguredPointsRequest(
             request.method,
             path,
             contentType,
-            requestBody.pointsPayload,
+            billingPayload,
             channel.id,
             [
                 globalPreset?.createPath,
@@ -823,6 +824,12 @@ function readImageResolutionKey(payload: Record<string, unknown>) {
     return "auto";
 }
 
+function wcapisVideoBillingPayload(payload: Record<string, unknown>) {
+    const metadata = payload.metadata;
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return payload;
+    return { ...payload, resolution: (metadata as Record<string, unknown>).resolution };
+}
+
 function videoParameterMultiplier(payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
     const parameters = payload.parameters && typeof payload.parameters === "object" && !Array.isArray(payload.parameters) ? (payload.parameters as Record<string, unknown>) : {};
     return (
@@ -901,6 +908,9 @@ function targetUrl(baseUrl: string, apiFormat: "openai" | "gemini", path: string
         protocol === "modelbay-seedance" ||
         protocol === "tuzi-seedance" ||
         protocol === "mohui-seedance" ||
+        protocol === "wcapis-gpt-image" ||
+        protocol === "wcapis-nano-image" ||
+        protocol === "wcapis-seedance" ||
         protocol === "modelbay-image-task" ||
         protocol === "tuzi-image-task" ||
         protocol === "tuzi-suno" ||

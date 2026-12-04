@@ -18,6 +18,31 @@ type GenerationChannel = NonNullable<SystemGenerationChannelConfig>;
  */
 export function buildCustomVideoRequestPayload(input: { channel: GenerationChannel; prompt: string; raw: Record<string, unknown>; references: readonly VideoGenerationReference[] }) {
     const { channel, prompt, raw, references } = input;
+    if (channel.advancedConfig?.protocol === "wcapis-seedance") {
+        const seconds = Number(raw.videoSeconds);
+        const fixedResolution = imageResolution(raw.vquality);
+        const ratio = /^(auto|adaptive)$/i.test(clean(raw.size)) ? "adaptive" : aspectRatio(raw.size);
+        if (!Number.isInteger(seconds) || seconds < 4 || seconds > 15) throw new Error("WCAPIS Seedance 2.0 时长须为 4–15 整数秒");
+        if (!fixedResolution || !["480p", "720p", "1080p", "4k"].includes(fixedResolution.toLowerCase())) throw new Error("WCAPIS 视频分辨率不受支持");
+        if (!ratio || !["1:1", "3:4", "4:3", "16:9", "9:16", "21:9", "adaptive"].includes(ratio)) throw new Error("WCAPIS 视频画幅不受支持");
+        if (references.filter((reference) => reference.type === "image").length > 7) throw new Error("WCAPIS Seedance 最多支持 7 张参考图");
+        for (const role of ["first_frame", "last_frame"] as const) {
+            if (references.filter((reference) => reference.role === role).length > 1) throw new Error("WCAPIS Seedance 首帧和尾帧各最多一张");
+        }
+        const content = references.map((reference) => {
+            if (reference.type === "audio") throw new Error("WCAPIS Seedance 不支持参考音频");
+            if (!/^https?:\/\//i.test(reference.url)) throw new Error("WCAPIS Seedance 参考素材必须使用公网 URL");
+            if (reference.type === "video") return { type: "video_url", role: "reference_video", video_url: { url: reference.url } };
+            const role = reference.role === "first_frame" || reference.role === "last_frame" ? reference.role : "reference_image";
+            return { type: "image_url", role, image_url: { url: reference.url } };
+        });
+        return {
+            model: channel.model,
+            prompt,
+            seconds,
+            metadata: { resolution: fixedResolution.toLowerCase(), ratio, generate_audio: raw.videoGenerateAudio !== false && raw.videoGenerateAudio !== "false", watermark: booleanValue(raw.videoWatermark), content },
+        };
+    }
     const regularReferences = references.filter((reference) => reference.role !== "first_frame" && reference.role !== "last_frame");
     const firstFrame = references.find((reference) => reference.role === "first_frame");
     const lastFrame = references.find((reference) => reference.role === "last_frame");

@@ -122,6 +122,9 @@ export async function createImageTaskUpstreamStep(task: ImageTask, origin: strin
         if (!(error instanceof GenerationSubmissionSafeFailure)) {
             // 同步接口没有上游任务 ID，结果不确定也无从查询：按上游失败处理（自动重试一次，再失败退款），不挂待确认。
             const uncertain = generationSubmissionUncertainError(error, "图片任务创建结果未知");
+            if (config.advancedConfig?.protocol === "wcapis-nano-image" || config.advancedConfig?.protocol === "wcapis-gpt-image") {
+                return { state: "needs_review", reason: uncertain.message, status: "submission_uncertain" };
+            }
             return { state: "failed", error: uncertain.message || "图片任务创建结果未知", status: "submission_failed_without_upstream_id", retryReason: "upstream_failed" };
         }
         // 我们溢出切过去的渠道明确拒绝：换下一家一次（与出错重试共用次数）。用户所选模型自己的渠道拒绝、内容审核拒绝都直接失败。
@@ -392,5 +395,5 @@ async function completeImageResult(task: ImageTask, safeResults: StoredImageTask
 }
 
 function usesDeclarativeImageProtocol(protocol: NonNullable<ImageTask["config"]["advancedConfig"]>["protocol"] | undefined) {
-    return protocol === "agnes" || protocol === "custom" || protocol === "runninghub" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task";
+    return protocol === "wcapis-nano-image" || protocol === "agnes" || protocol === "custom" || protocol === "runninghub" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task";
 }
