@@ -29,6 +29,7 @@ type AuthFormProps = {
     onInstallTokenChange?: (value: string) => void;
     variant?: "page" | "embedded";
     presentation?: "default" | "education-login";
+    showGuangdongBase?: boolean;
     className?: string;
     headerSlot?: ReactNode;
     authError?: string;
@@ -49,6 +50,7 @@ export function AuthForm({
     onInstallTokenChange,
     variant = "page",
     presentation = "default",
+    showGuangdongBase = false,
     className,
     headerSlot,
     authError,
@@ -389,11 +391,15 @@ export function AuthForm({
                                 <img className="auth-education-partner-cacg" src="/login/brand-cacg.png" alt="中国动漫集团" />
                                 <span className="auth-education-partner-divider" aria-hidden="true" />
                                 <img className="auth-education-partner-bluegamma" src="/login/brand-bluegamma.png" alt="蓝色伽马 BLUEGAMMA" />
-                                <span className="auth-education-partner-divider" aria-hidden="true" />
-                                <span className="auth-education-partner-desc">
-                                    <span>广东AIGC培训产教融合基地</span>
-                                    <span>以智能开创影像创作新生态</span>
-                                </span>
+                                {showGuangdongBase ? (
+                                    <>
+                                        <span className="auth-education-partner-divider auth-education-partner-desc-divider" aria-hidden="true" />
+                                        <span className="auth-education-partner-desc">
+                                            <span>广东AIGC培训产教融合基地</span>
+                                            <span>以智能开创影像创作新生态</span>
+                                        </span>
+                                    </>
+                                ) : null}
                             </span>
                         </span>
                     </Link>
@@ -404,14 +410,11 @@ export function AuthForm({
                         <p className="auth-education-eyebrow">AIGC 智能影像 · 教学与创作平台</p>
                         <h1 className="auth-education-slogan">无限生成，无限畅通</h1>
                         <p className="auth-education-slogan-sub">{loginPage.slogan}</p>
-                        <p className="auth-education-platform">{loginPage.platformName}</p>
                         <div className="auth-education-rule" />
                         <ul className="auth-education-features">
-                            <li>开源模型不限算力，练习不再限量</li>
-                            <li>闭源模型对齐商单标准，接单交付更有把握</li>
-                            <li>影像、短剧与画布，一套账号贯通</li>
-                            <li>课程作业与练习项目，随时续做</li>
-                            <li>IP 资产与提示词，沉淀团队知识</li>
+                            <li>不限算力无限练</li>
+                            <li>一套账号全打通</li>
+                            <li>对齐商单可交付</li>
                         </ul>
                     </div>
                     <div className="auth-education-card">

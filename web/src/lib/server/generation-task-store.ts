@@ -1167,7 +1167,7 @@ function taskValues<T extends { id: string; userId: string; createdAt: number; u
     ];
 }
 
-async function readFileTasks() {
+export async function readFileTasks() {
     return readJsonDataFile<StoredGenerationTaskRecord[]>(TASK_FILE, []);
 }
 

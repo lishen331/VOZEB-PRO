@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { PracticeModuleKind, PracticeProjectKind } from "@/lib/practice-domain";
 import type { IpReference } from "@/lib/ip-library-domain";
 import { PRACTICE_IMAGE_TOOL_ENTRIES } from "@/lib/practice-image-tools";
+import { STORYBOARD_PATH, STORYBOARD_TITLE } from "@/lib/practice-storyboard";
 import { GuideLink } from "@/components/onboarding/guide-link";
 import { ipReferenceFromQuery } from "@/components/ip-library/ip-reference-picker";
 import { practiceApi, type PracticeProjectSummary, type PracticeSession } from "@/services/api/practice";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
  * 对照 gamma-ui 设计稿（见 app/bluegamma/practice/practice-view.tsx）重做视觉：
  *   - antd 渐变大色块 Hero → token 底色 + 单层描边
  *   - 练习项目卡只保留一层外框，「最近练习」用分隔线而不是第二层色块
- *   - 顶部统计卡接真实数据（累计练习 = 会话总数，已保存素材 = 资产库总数）；
+ *   - 顶部统计卡接服务端累计练习和素材库总数；
  *     设计稿还有一张「当前连续天数」，后台没有这个数据源，不展示假数字
  * 设计稿里「后台开关 · 预览演示」是本地手切开关，用来同时看两种布局；
  * 这里本来就从 practiceApi.listModules() 读后台配置驱动显隐，不需要也不展示这组开关
@@ -43,8 +44,8 @@ export const PRACTICE_SINGLE_ENTRY = { title: "单项练习", description: "角�
  * 与 AI 单项练习并列展示的独立工具入口。每个入口有自己的工作台；图像 AI 工具走练习模型池，
  * 本地和 AI 工具各沿用自己的执行链路。
  */
-export const PRACTICE_TOOL_ENTRIES: Array<{
-    id: "director-desk" | "multi-angle" | "reverse-prompt" | "local-edit" | "expression-reference" | "super-resolution" | "ai-outpainting";
+const practiceToolEntries: Array<{
+    id: "director-desk" | "multi-angle" | "reverse-prompt" | "local-edit" | "expression-reference" | "super-resolution" | "ai-outpainting" | "storyboard";
     title: string;
     description: string;
     icon: LucideIcon;
@@ -70,12 +71,24 @@ export const PRACTICE_TOOL_ENTRIES: Array<{
         path: "/practice/multi-angle",
         tag: "多视角 · 本地工具",
     },
+    {
+        id: "storyboard",
+        title: STORYBOARD_TITLE,
+        description: "用两张参考图衔接镜头或补全故事，编辑分镜后生成九宫格。",
+        icon: Film,
+        accent: "blue",
+        path: STORYBOARD_PATH,
+        tag: "分镜 · AI 工具",
+    },
     ...PRACTICE_IMAGE_TOOL_ENTRIES.filter((tool) => tool.id !== "super-resolution").map((tool) => ({
         ...tool,
         icon: tool.id === "reverse-prompt" ? WandSparkles : tool.id === "local-edit" ? Brush : tool.id === "expression-reference" ? ScanFace : Maximize2,
         accent: tool.id === "reverse-prompt" ? ("blue" as const) : tool.id === "local-edit" ? ("cyan" as const) : tool.id === "expression-reference" ? ("violet" as const) : ("teal" as const),
     })),
 ];
+
+const practiceToolOrder = ["storyboard", "reverse-prompt", "director-desk", "multi-angle", "expression-reference", "local-edit", "ai-outpainting"];
+export const PRACTICE_TOOL_ENTRIES = practiceToolEntries.sort((a, b) => practiceToolOrder.indexOf(a.id) - practiceToolOrder.indexOf(b.id));
 
 export const PRACTICE_MODULES: Array<{ module: PracticeModuleKind; title: string; description: string; icon: LucideIcon; accent: SubjectAccent }> = [
     { module: "character", title: "角色", description: "生成角色主体图，并继续扩展多视角设定。", icon: UserRound, accent: "violet" },
@@ -131,11 +144,11 @@ export default function PracticeHome() {
                 setVisibleModules(configuration.modules.map((item) => item.module));
                 setVisibleProjects(configuration.projects);
                 setScriptEnabled((configuration as typeof configuration & { script?: { enabled?: boolean } }).script?.enabled !== false);
-                const [canvasResult, dramaResult, recentResult, sessionsTotalResult, assetsTotalResult] = await Promise.allSettled([
+                const [canvasResult, dramaResult, recentResult, statsResult, assetsTotalResult] = await Promise.allSettled([
                     configuration.projects.canvas ? practiceApi.listProjects({ kind: "canvas", pageSize: 6 }) : Promise.resolve({ projects: [] }),
                     configuration.projects.drama ? practiceApi.listProjects({ kind: "drama", pageSize: 6 }) : Promise.resolve({ projects: [] }),
                     practiceApi.listSessions({ pageSize: 6 }),
-                    practiceApi.listSessions({ pageSize: 1 }),
+                    practiceApi.getStats(),
                     listLibraryAssetPage({ page: 1, pageSize: 1 }),
                 ]);
                 if (!active) return;
@@ -143,10 +156,9 @@ export default function PracticeHome() {
                 if (dramaResult.status === "fulfilled") setDramaProjects(dramaResult.value.projects);
                 if (recentResult.status === "fulfilled") setSessions(recentResult.value.sessions);
                 setStats(
-                    [
-                        sessionsTotalResult.status === "fulfilled" ? { label: "累计练习", value: sessionsTotalResult.value.total } : null,
-                        assetsTotalResult.status === "fulfilled" ? { label: "已保存素材", value: assetsTotalResult.value.total } : null,
-                    ].filter((item): item is PracticeStat => item !== null),
+                    [statsResult.status === "fulfilled" ? { label: "累计练习", value: statsResult.value.total } : null, assetsTotalResult.status === "fulfilled" ? { label: "已保存素材", value: assetsTotalResult.value.total } : null].filter(
+                        (item): item is PracticeStat => item !== null,
+                    ),
                 );
                 if ([canvasResult, dramaResult, recentResult].some((result) => result.status === "rejected")) message.error("部分练习记录暂时无法加载，不影响新建练习");
             })
@@ -246,7 +258,7 @@ export default function PracticeHome() {
                         </div>
                         <GammaStagger className="mt-4 grid gap-4">
                             <GammaStaggerItem>
-                                <SinglePracticeEntry onClick={() => router.push(practiceModulePath(moduleCards[0].module, ipReference ? { reference: ipReference } : undefined))} moduleCount={moduleCards.length} />
+                                <SinglePracticeEntry onClick={() => router.push(practiceModulePath(moduleCards[0].module, ipReference ? { reference: ipReference } : undefined))} />
                             </GammaStaggerItem>
                         </GammaStagger>
                         {PRACTICE_TOOL_ENTRIES.length ? (
@@ -419,7 +431,7 @@ function ToolEntryCard({ tool, onClick }: { tool: (typeof PRACTICE_TOOL_ENTRIES)
     );
 }
 
-function SinglePracticeEntry({ onClick, moduleCount }: { onClick: () => void; moduleCount: number }) {
+function SinglePracticeEntry({ onClick }: { onClick: () => void }) {
     const Icon = PRACTICE_SINGLE_ENTRY.icon;
     const accent = SUBJECT_ACCENT[PRACTICE_SINGLE_ENTRY.accent];
     return (
@@ -437,7 +449,7 @@ function SinglePracticeEntry({ onClick, moduleCount }: { onClick: () => void; mo
                     <span className="block text-base font-semibold text-[var(--gm-text)]">{PRACTICE_SINGLE_ENTRY.title}</span>
                     <span className="mt-1 block text-sm leading-6 text-[var(--gm-text-2)]">{PRACTICE_SINGLE_ENTRY.description}</span>
                     <span className="mt-3 flex flex-wrap gap-2">
-                        <GammaBadge tone="neutral">{moduleCount} 类练习</GammaBadge>
+                        <GammaBadge tone="neutral">{PRACTICE_TOOL_ENTRIES.length} 类练习</GammaBadge>
                         <GammaBadge tone="neutral">独立页面与记录</GammaBadge>
                     </span>
                 </span>

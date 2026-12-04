@@ -339,6 +339,18 @@ export function resolvePracticeGenerationCandidates(
 ): ResolvedLogicalModel[] {
     const executionProfile: PracticeExecutionProfile = context?.executionProfile === "open-source-practice" ? "open-source-practice" : "production";
     if (executionProfile !== "open-source-practice") return resolveLogicalModelCandidates(settings, capability, requestedModel, "", executionProfile);
+    if (context?.practiceImageTool === "storyboard") {
+        if (capability !== "text" && capability !== "image") return [];
+        const expectedModel = capability === "text" ? settings.practiceDefaultModels?.visionModel : settings.practiceDefaultModels?.imageModel;
+        if (!expectedModel || expectedModel !== requestedModel) return [];
+        return resolveLogicalModelCandidates(settings, capability, expectedModel, "", executionProfile).filter((candidate) => {
+            if (candidate.overflow || candidate.logicalModelId !== expectedModel) return false;
+            const { advancedConfig } = toSystemGenerationChannel(candidate);
+            if (advancedConfig?.protocol === "runninghub") return false;
+            if (capability === "text") return candidate.capabilityProfile?.supportsImageInput === true;
+            return advancedConfig?.supportsReferenceImage === true && candidate.capabilityProfile?.supportsReferenceImage !== false && (candidate.capabilityProfile?.maxReferenceImages ?? 2) >= 2;
+        });
+    }
     if (context?.practiceImageTool) {
         const tool = context.practiceImageTool;
         const vision = tool === "reverse-prompt";

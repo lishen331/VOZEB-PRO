@@ -459,13 +459,6 @@
         font-weight: 600;
         letter-spacing: 0.06em;
     }
-    .auth-education-platform {
-        margin: 14px 0 0;
-        color: var(--ae-text-3);
-        font-size: clamp(15px, 1.2vw, 18px);
-        font-weight: 500;
-        letter-spacing: 0.2em;
-    }
     .auth-education-rule {
         width: 60px;
         height: 2px;
@@ -531,12 +524,6 @@
     }
     .auth-education-features li:nth-child(3)::before {
         animation-delay: -1.28s;
-    }
-    .auth-education-features li:nth-child(4)::before {
-        animation-delay: -1.92s;
-    }
-    .auth-education-features li:nth-child(5)::before {
-        animation-delay: -2.56s;
     }
     .auth-education-features li:hover::before {
         border-color: var(--ae-feature-hover-border);
@@ -860,9 +847,6 @@
             grid-template-columns: minmax(0, 1fr) minmax(320px, 408px);
             gap: 34px;
         }
-        .auth-education-platform {
-            letter-spacing: 0.14em;
-        }
     }
 
     @media (max-width: 900px) {
@@ -898,6 +882,20 @@
             align-items: flex-start;
             gap: 14px;
         }
+        .auth-education-wordmark {
+            max-width: 100%;
+        }
+        .auth-education-partner-logos {
+            flex-wrap: wrap;
+            row-gap: 6px;
+        }
+        .auth-education-partner-desc-divider {
+            display: none;
+        }
+        .auth-education-partner-desc {
+            flex-basis: 100%;
+            white-space: normal;
+        }
         .auth-education-partners {
             padding: 6px 14px;
         }
@@ -910,10 +908,6 @@
         }
         .auth-education-card-title {
             font-size: 22px;
-        }
-        .auth-education-platform {
-            font-size: 15px;
-            letter-spacing: 0.1em;
         }
         .auth-education-footer {
             gap: 2px 14px;

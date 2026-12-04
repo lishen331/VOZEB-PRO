@@ -32,6 +32,7 @@ import { refundGenerationCharge } from "@/lib/server/generation-charge-service";
 import type { SchoolComputeBillingContext } from "@/lib/school-compute-domain";
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
 import { parseBase64DataUrl } from "@/lib/data-url";
+import { resolveStoryboardReferenceUrl } from "@/lib/server/practice-storyboard-reference";
 
 configureServerProxyDispatcher();
 
@@ -78,7 +79,7 @@ type ClaudePayload = {
     error?: { message?: string };
 };
 
-export async function runTextTaskStep(task: TextTask, origin: string, cookie: string): Promise<TextTaskStep> {
+export async function runTextTaskStep(task: TextTask, origin: string, cookie: string, publicOrigin = origin): Promise<TextTaskStep> {
     const current = await getTextTask(task.id);
     if (!current || current.status === "success") return { state: "completed" };
     if (current.status === "error" || current.status === "cancelled") return { state: "failed", error: current.error || "文本任务已结束" };
@@ -121,7 +122,8 @@ export async function runTextTaskStep(task: TextTask, origin: string, cookie: st
         }
         try {
             const protocol = resolveTextProtocol({ model: config.model, apiFormat: config.apiFormat, advancedConfig: config.advancedConfig, throughSystemProxy: config.baseUrl.startsWith("/") });
-            const result = await runResolvedTextTask(candidateTask, origin, cookie, protocol);
+            const submission = candidateTask.practiceImageTool === "storyboard" ? { ...candidateTask, messages: await resolveStoryboardMessages(candidateTask, publicOrigin) } : candidateTask;
+            const result = await runResolvedTextTask(submission, origin, cookie, protocol);
             if ("state" in result) {
                 const billing = hasSystemAiCharge(result) ? { pointsCost: result.pointsCost, billingReceiptId: result.billingReceiptId, refunded: false } : undefined;
                 await updateTextTask(task.id, { upstream: { id: result.upstreamTaskId, createPath: result.createPath }, billing });
@@ -140,6 +142,23 @@ export async function runTextTaskStep(task: TextTask, origin: string, cookie: st
         }
     }
     return failTextTask((await getTextTask(task.id)) || running, latestError instanceof Error ? latestError.message : "没有可用的文本渠道", attempts);
+}
+
+async function resolveStoryboardMessages(task: TextTask, publicOrigin: string): Promise<AiTextMessage[]> {
+    return Promise.all(
+        task.messages.map(async ({ role, content }) => ({
+            role,
+            content:
+                typeof content === "string"
+                    ? content
+                    : await Promise.all(
+                          content.map(async (part) => {
+                              if (part.type === "text") return part;
+                              return { type: "image_url" as const, image_url: { url: await resolveStoryboardReferenceUrl(part.image_url.url, task.userId, publicOrigin) } };
+                          }),
+                      ),
+        })),
+    );
 }
 
 function runResolvedTextTask(task: TextTask, origin: string, cookie: string, protocol: ResolvedTextProtocol) {

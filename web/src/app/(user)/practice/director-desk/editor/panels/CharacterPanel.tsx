@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { LocateFixed, MapPinPlus, Plus, Trash2, Upload } from "lucide-react";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { InspectorAxisGroup, InspectorColorField, InspectorPanel, InspectorRangeNumberField, InspectorTextField, InspectorSection } from "./InspectorControls";
 import { MANNEQUIN_POSE_PRESETS } from "../presets/mannequinPosePresets";
 import { CHARACTER_ACTION_PRESETS } from "../presets/characterActionPresets";
@@ -113,6 +114,7 @@ export function CharacterPanel() {
             asset: animationAsset,
         })),
     );
+    const routeActionOptions = [...(allowsHumanoidActions ? CHARACTER_ACTION_PRESETS : []), ...importedActionOptions].map(({ id, label }) => ({ value: id, label }));
 
     async function handleAnimationImport(event: ChangeEvent<HTMLInputElement>) {
         const input = event.currentTarget;
@@ -741,46 +743,36 @@ export function CharacterPanel() {
                                             />
                                             <label className="inspector-field">
                                                 <span className="inspector-field-label">停留动作</span>
-                                                <select
+                                                <Select
                                                     aria-label="路线点停留动作方式"
+                                                    size="small"
                                                     value={selectedRoutePoint.holdAction ?? "current"}
-                                                    onChange={(event) =>
+                                                    onChange={(holdAction) =>
                                                         updateObjectMotionKeyframe(role.id, selectedRoutePoint.id, {
-                                                            holdAction: event.currentTarget.value === "stand" ? "stand" : event.currentTarget.value === "custom" ? "custom" : "current",
+                                                            holdAction,
                                                         })
                                                     }
-                                                >
-                                                    <option value="stand">站立</option>
-                                                    <option value="current">保持当前动作</option>
-                                                    <option value="custom">指定动作</option>
-                                                </select>
+                                                    options={[
+                                                        { value: "stand", label: "站立" },
+                                                        { value: "current", label: "保持当前动作" },
+                                                        { value: "custom", label: "指定动作" },
+                                                    ]}
+                                                />
                                             </label>
                                             {selectedRoutePoint.holdAction === "custom" ? (
                                                 <label className="inspector-field">
                                                     <span className="inspector-field-label">指定动作</span>
-                                                    <select
+                                                    <Select
                                                         aria-label="路线点指定停留动作"
+                                                        size="small"
                                                         value={selectedRoutePoint.holdActionPresetId ?? ""}
-                                                        onChange={(event) =>
+                                                        onChange={(value) =>
                                                             updateObjectMotionKeyframe(role.id, selectedRoutePoint.id, {
-                                                                holdActionPresetId: event.currentTarget.value || null,
+                                                                holdActionPresetId: value || null,
                                                             })
                                                         }
-                                                    >
-                                                        <option value="">站立</option>
-                                                        {allowsHumanoidActions
-                                                            ? CHARACTER_ACTION_PRESETS.map((preset) => (
-                                                                  <option key={preset.id} value={preset.id}>
-                                                                      {preset.label}
-                                                                  </option>
-                                                              ))
-                                                            : null}
-                                                        {importedActionOptions.map((action) => (
-                                                            <option key={action.id} value={action.id}>
-                                                                {action.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                        options={[{ value: "", label: "站立" }, ...routeActionOptions]}
+                                                    />
                                                 </label>
                                             ) : null}
                                         </>
@@ -799,44 +791,34 @@ export function CharacterPanel() {
                                     />
                                     <label className="inspector-field">
                                         <span className="inspector-field-label">本段动作</span>
-                                        <select
+                                        <Select
                                             aria-label="路线点本段动作"
+                                            size="small"
                                             value={selectedRoutePoint.actionPresetId ?? ""}
-                                            onChange={(event) =>
+                                            onChange={(value) =>
                                                 updateObjectMotionKeyframe(role.id, selectedRoutePoint.id, {
-                                                    actionPresetId: event.currentTarget.value || null,
+                                                    actionPresetId: value || null,
                                                 })
                                             }
-                                        >
-                                            <option value="">自动行走</option>
-                                            {allowsHumanoidActions
-                                                ? CHARACTER_ACTION_PRESETS.map((preset) => (
-                                                      <option key={preset.id} value={preset.id}>
-                                                          {preset.label}
-                                                      </option>
-                                                  ))
-                                                : null}
-                                            {importedActionOptions.map((action) => (
-                                                <option key={action.id} value={action.id}>
-                                                    {action.label}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            options={[{ value: "", label: "自动行走" }, ...routeActionOptions]}
+                                        />
                                     </label>
                                     <label className="inspector-field">
                                         <span className="inspector-field-label">到点朝向</span>
-                                        <select
+                                        <Select
                                             aria-label="路线点朝向方式"
+                                            size="small"
                                             value={selectedRoutePoint.facingMode ?? "manual"}
-                                            onChange={(event) =>
+                                            onChange={(facingMode) =>
                                                 updateObjectMotionKeyframe(role.id, selectedRoutePoint.id, {
-                                                    facingMode: event.currentTarget.value === "path" ? "path" : "manual",
+                                                    facingMode,
                                                 })
                                             }
-                                        >
-                                            <option value="path">面向下一个点</option>
-                                            <option value="manual">手动朝向</option>
-                                        </select>
+                                            options={[
+                                                { value: "path", label: "面向下一个点" },
+                                                { value: "manual", label: "手动朝向" },
+                                            ]}
+                                        />
                                     </label>
                                     {selectedRoutePoint.facingMode !== "path" ? (
                                         <InspectorRangeNumberField

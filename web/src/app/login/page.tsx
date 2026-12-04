@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { AuthForm } from "@/components/auth/auth-form";
@@ -18,10 +19,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     if (!install.ready) redirect("/install");
     if (user) redirect(resolveLoginDestination(user, nextPath, settings?.featureModules));
 
+    const host = (await headers()).get("host") || "";
+    const showGuangdongBase = /^gdedu\.gammablue-x\.com(?::\d+)?$/i.test(host);
+
     return (
         <AuthForm
             mode="login"
             presentation="education-login"
+            showGuangdongBase={showGuangdongBase}
             nextPath={nextPath || undefined}
             initialSite={settings ? serializePublicSettings(settings).site : DEFAULT_SITE_SETTINGS}
             initialFeatureModules={settings?.featureModules}

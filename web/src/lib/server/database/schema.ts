@@ -10,6 +10,7 @@ import { DRAMA_LAB_SCHEMA_SQL } from "./schema-drama-lab";
 import { SCHEMA_CUSTOM_VOICES } from "./schema-custom-voices";
 
 import { REVERSE_PROMPT_HISTORY_SCHEMA_SQL } from "./schema-practice-reverse-prompt-history";
+import { practiceImageToolSql } from "./practice-stats-sql";
 
 const FULL_ADMIN_PERMISSIONS_JSON = JSON.stringify(ALL_ADMIN_PERMISSIONS);
 
@@ -1112,6 +1113,18 @@ CREATE TABLE IF NOT EXISTS generation_logs (
 );
 ALTER TABLE generation_logs ADD COLUMN IF NOT EXISTS conversation_id text REFERENCES creative_conversations(id) ON DELETE SET NULL;
 ALTER TABLE generation_logs ADD COLUMN IF NOT EXISTS school_id text;
+ALTER TABLE generation_logs ADD COLUMN IF NOT EXISTS practice_image_tool text;
+WITH image_completions AS (
+    SELECT task.id, task.user_id, task.school_id, (${practiceImageToolSql}) AS tool
+    FROM generation_tasks task
+    WHERE task.task_type = 'image' AND task.status = 'success' AND task.execution_profile = 'open-source-practice' AND task.school_id IS NOT NULL
+)
+UPDATE generation_logs log
+SET school_id = completion.school_id, practice_image_tool = completion.tool
+FROM image_completions completion
+WHERE log.id = 'image-task:' || completion.id AND log.task_id = completion.id AND log.user_id = completion.user_id AND log.kind = 'image' AND log.source = 'practice'
+  AND (log.school_id IS NULL OR log.school_id = completion.school_id)
+  AND log.status = 'success' AND log.practice_image_tool IS NULL AND completion.tool IS NOT NULL;
 ALTER TABLE generation_logs ADD COLUMN IF NOT EXISTS request_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE generation_logs DROP CONSTRAINT IF EXISTS generation_logs_kind;
 ALTER TABLE generation_logs ADD CONSTRAINT generation_logs_kind CHECK (kind IN ('image', 'video', 'audio', 'text'));
@@ -1419,6 +1432,19 @@ DROP TRIGGER IF EXISTS practice_script_stages_set_updated_at ON practice_script_
 CREATE TRIGGER practice_script_stages_set_updated_at BEFORE UPDATE ON practice_script_stages FOR EACH ROW EXECUTE FUNCTION vozeb_pro_set_updated_at();
 
 ${REVERSE_PROMPT_HISTORY_SCHEMA_SQL}
+
+CREATE TABLE IF NOT EXISTS practice_storyboard_drafts (
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    school_id text NOT NULL,
+    id text NOT NULL,
+    title text NOT NULL,
+    revision integer NOT NULL,
+    draft jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, school_id, id)
+);
+CREATE INDEX IF NOT EXISTS vozeb_pro_practice_storyboard_owner_updated_idx
+    ON practice_storyboard_drafts (user_id, school_id, updated_at DESC, id DESC);
 ${POSTGRESQL_TRIGGER_SCHEMA_SQL}
 
 INSERT INTO schema_migrations (version)

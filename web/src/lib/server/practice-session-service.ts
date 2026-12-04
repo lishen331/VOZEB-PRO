@@ -610,8 +610,28 @@ function postgresSessionStore(): PracticeSessionListStore {
 type FileDatabase = { version: 1; sessions: PracticeSessionRecord[] };
 const FILE_NAME = "practice-sessions.json";
 
+function readFilePracticeSessionDb() {
+    return readJsonDataFile<FileDatabase>(FILE_NAME, { version: 1, sessions: [] });
+}
+
+export async function countFilePracticeSessions(scope: PracticeTenantScope, successfulImageTasks: ReadonlySet<string>) {
+    const batches = new Set<string>();
+    let sessions = 0;
+    for (const session of (await readFilePracticeSessionDb()).sessions) {
+        if (session.userId !== scope.ownerUserId || session.schoolId !== scope.schoolId) continue;
+        const shot = session.module === "storyboard-image" ? parseMultiAngleHistoryShot(object(session.input).multiAngle) : null;
+        if (!shot) {
+            sessions += 1;
+            continue;
+        }
+        const reference = Array.isArray(session.taskRefs) ? object(session.taskRefs[0]) : {};
+        if (session.status === "success" || (typeof reference.taskId === "string" && successfulImageTasks.has(reference.taskId))) batches.add(shot.batchId);
+    }
+    return sessions + batches.size;
+}
+
 function fileSessionStore(): PracticeSessionListStore {
-    const read = () => readJsonDataFile<FileDatabase>(FILE_NAME, { version: 1, sessions: [] });
+    const read = readFilePracticeSessionDb;
     return {
         async getByRequest(scope, clientRequestId) {
             return (

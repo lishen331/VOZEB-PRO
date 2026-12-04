@@ -353,9 +353,9 @@ export async function insertPostgresGenerationLogs(db: QueryExecutor, logs: Stor
             `
             INSERT INTO generation_logs (
                 id, user_id, conversation_id, username, display_name, kind, source, status, title, prompt, model, summary,
-                duration_ms, count, success_count, fail_count, request_snapshot, task_id, error, created_at, updated_at, completed_at
+                duration_ms, count, success_count, fail_count, request_snapshot, task_id, error, created_at, updated_at, completed_at, school_id, practice_image_tool
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24)
             ON CONFLICT (id) DO UPDATE SET
                 user_id = EXCLUDED.user_id,
                 conversation_id = EXCLUDED.conversation_id,
@@ -377,7 +377,9 @@ export async function insertPostgresGenerationLogs(db: QueryExecutor, logs: Stor
                 error = EXCLUDED.error,
                 created_at = EXCLUDED.created_at,
                 updated_at = EXCLUDED.updated_at,
-                completed_at = EXCLUDED.completed_at
+                completed_at = EXCLUDED.completed_at,
+                school_id = COALESCE(EXCLUDED.school_id, generation_logs.school_id),
+                practice_image_tool = COALESCE(EXCLUDED.practice_image_tool, generation_logs.practice_image_tool)
             `,
             [
                 log.id,
@@ -402,6 +404,8 @@ export async function insertPostgresGenerationLogs(db: QueryExecutor, logs: Stor
                 log.createdAt,
                 log.updatedAt,
                 log.completedAt || null,
+                log.schoolId || null,
+                log.practiceImageTool || null,
             ],
         );
         await db.query("DELETE FROM generation_log_assets WHERE generation_log_id = $1", [log.id]);
@@ -425,6 +429,8 @@ export function mapPostgresGenerationLog(row: Record<string, unknown>, assets: G
     return {
         id: dbText(row.id),
         userId: dbText(row.user_id),
+        schoolId: dbOptionalText(row.school_id),
+        practiceImageTool: dbOptionalText(row.practice_image_tool),
         conversationId: dbOptionalText(row.conversation_id),
         username: dbText(row.username),
         displayName: dbText(row.display_name),
@@ -505,6 +511,8 @@ export function normalizeStoredLog(log: Partial<StoredGenerationLog>): StoredGen
     return {
         id: normalizeText(log.id, randomUUID(), 120),
         userId: normalizeText(log.userId, "", 120),
+        schoolId: normalizeOptionalText(log.schoolId, undefined, 160),
+        practiceImageTool: normalizeOptionalText(log.practiceImageTool, undefined, 40),
         conversationId: normalizeOptionalText(log.conversationId, undefined, 160),
         username: normalizeText(log.username, "", 80),
         displayName: normalizeText(log.displayName, log.username || "未知用户", 80),
