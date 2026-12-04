@@ -168,6 +168,13 @@ describe("image task runtime submission safety", () => {
         await expect(prepareImageTaskAutomaticRetry(state, "再次失败")).resolves.toBeNull();
     });
 
+    it.each(["local-edit", "ai-outpainting"] as const)("retries standalone %s on the selected model, not the next model in the pool", async (practiceImageTool) => {
+        state = { ...state, source: "practice", executionProfile: "open-source-practice", practiceImageTool };
+        mocks.runCustom.mockRejectedValueOnce(new mocks.UpstreamTerminalError("上游生成失败"));
+        await createImageTaskUpstreamStep(state, "http://internal", "https://public.example");
+        await expect(prepareImageTaskAutomaticRetry(state, "上游生成失败")).resolves.toMatchObject({ config: { channelId: "channel-one", model: "image-one" }, candidateConfigs: [] });
+    });
+
     describe("channel concurrency limits", () => {
         beforeEach(() => {
             vi.stubEnv("VOZEB_PRO_DATABASE_PROVIDER", "file");
