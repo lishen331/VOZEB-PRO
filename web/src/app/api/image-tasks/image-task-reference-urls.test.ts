@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/server/managed-media-input-access", () => ({ requireManagedMediaInputOwner: mocks.requireManagedMediaInputOwner }));
 vi.mock("@/lib/server/reference-asset-store", () => ({ writeReferenceImageDataUrl: mocks.writeReferenceImageDataUrl }));
 
+import { createSignedReferenceAssetUrl } from "@/lib/server/reference-asset-access";
 import { publicImageReferenceRequestUrl } from "./image-task-reference-urls";
 
 describe("image task provider reference URLs", () => {
@@ -43,6 +44,20 @@ describe("image task provider reference URLs", () => {
         expect(mocks.requireManagedMediaInputOwner).toHaveBeenCalledWith(source, { id: "user-one", role: "user" }, "generation");
         expect(result).toMatch(/^https:\/\/vozeb\.example\/api\/generation-log-assets\/.+purpose=provider-read/);
         expect(mocks.writeReferenceImageDataUrl).not.toHaveBeenCalled();
+    });
+
+    it("accepts a fresh signature even when it is identical to the incoming URL", async () => {
+        const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+        try {
+            const origin = "https://vozeb.example";
+            const signed = createSignedReferenceAssetUrl("permanent/images/source.png", origin, "user-one");
+            await expect(publicImageReferenceRequestUrl({ dataUrl: "", url: signed }, "http://internal", origin, { ownerUserId: "user-one", taskId: "task-one" })).resolves.toBe(signed);
+            vi.stubEnv("VOZEB_PRO_REFERENCE_ASSET_SIGNING_KEY", "");
+            vi.stubEnv("VOZEB_PRO_ENCRYPTION_KEY", "");
+            await expect(publicImageReferenceRequestUrl({ dataUrl: "", url: signed }, "http://internal", origin, { ownerUserId: "user-one", taskId: "task-one" })).rejects.toThrow("签名不可用");
+        } finally {
+            now.mockRestore();
+        }
     });
 
     it("does not sign another user's generation asset", async () => {
