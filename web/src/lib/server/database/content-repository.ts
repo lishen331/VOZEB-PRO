@@ -80,7 +80,7 @@ export class AnnouncementsRepository {
 export class PromptsRepository {
     constructor(private readonly db: QueryExecutor) {}
 
-    async list(input: PageInput & { scope: PromptScope; ownerUserId?: string; keyword?: string; category?: string; tags?: string[]; random?: boolean }): Promise<PageResult<PromptRecord>> {
+    async list(input: PageInput & { scope: PromptScope; ownerUserId?: string; keyword?: string; category?: string; tags?: string[]; random?: boolean; includeUnpublished?: boolean }): Promise<PageResult<PromptRecord>> {
         const page = normalizePage(input.page);
         const pageSize = normalizePageSize(input.pageSize);
         const keyword = input.keyword?.trim().toLowerCase() || "";
@@ -94,17 +94,18 @@ export class PromptsRepository {
               AND ($3 = '' OR lower(title) LIKE $4 OR lower(prompt) LIKE $4 OR lower(category) LIKE $4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(tags) AS prompt_tag WHERE lower(prompt_tag) LIKE $4))
               AND ($5 = '' OR category = $5)
               AND ($6::text[] IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(tags) AS prompt_tag WHERE prompt_tag = ANY($6::text[])))
+              AND ($9::boolean OR published)
             ORDER BY ${input.random ? "random()" : "updated_at DESC"}
             LIMIT $7 OFFSET $8
             `,
-            [input.scope, input.ownerUserId || null, keyword, `%${keyword}%`, input.category || "", tags.length ? tags : null, pageSize, (page - 1) * pageSize],
+            [input.scope, input.ownerUserId || null, keyword, `%${keyword}%`, input.category || "", tags.length ? tags : null, pageSize, (page - 1) * pageSize, input.includeUnpublished === true],
         );
         return pageResult(result.rows.map(mapPrompt), Number(result.rows[0]?.total_count || 0), page, pageSize);
     }
 
-    async facets(input: { scope: PromptScope; ownerUserId?: string; keyword?: string; category?: string }) {
+    async facets(input: { scope: PromptScope; ownerUserId?: string; keyword?: string; category?: string; includeUnpublished?: boolean }) {
         const keyword = input.keyword?.trim().toLowerCase() || "";
-        const params = [input.scope, input.ownerUserId || null, keyword, `%${keyword}%`, input.category || ""];
+        const params = [input.scope, input.ownerUserId || null, keyword, `%${keyword}%`, input.category || "", input.includeUnpublished === true];
         const [tags, categories, scopeTotal] = await Promise.all([
             this.db.query(
                 `
@@ -115,6 +116,7 @@ export class PromptsRepository {
                   AND ($1 = 'library' OR owner_user_id = $2)
                   AND ($3 = '' OR lower(title) LIKE $4 OR lower(prompt) LIKE $4 OR lower(category) LIKE $4 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(prompts.tags) AS keyword_tag WHERE lower(keyword_tag) LIKE $4))
                   AND ($5 = '' OR category = $5)
+                  AND ($6::boolean OR published)
                 ORDER BY tag ASC
                 `,
                 params,
@@ -125,11 +127,12 @@ export class PromptsRepository {
                 FROM prompts
                 WHERE scope = $1
                   AND ($1 = 'library' OR owner_user_id = $2)
+                  AND ($3::boolean OR published)
                 ORDER BY category ASC
                 `,
-                [input.scope, input.ownerUserId || null],
+                [input.scope, input.ownerUserId || null, input.includeUnpublished === true],
             ),
-            this.db.query("SELECT count(*) AS total FROM prompts WHERE scope = $1 AND ($1 = 'library' OR owner_user_id = $2)", [input.scope, input.ownerUserId || null]),
+            this.db.query("SELECT count(*) AS total FROM prompts WHERE scope = $1 AND ($1 = 'library' OR owner_user_id = $2) AND ($3::boolean OR published)", [input.scope, input.ownerUserId || null, input.includeUnpublished === true]),
         ]);
         return {
             tags: tags.rows.map((row) => String(row.tag || "")).filter(Boolean),
@@ -138,8 +141,8 @@ export class PromptsRepository {
         };
     }
 
-    async getById(id: string) {
-        const result = await this.db.query("SELECT * FROM prompts WHERE id = $1", [id]);
+    async getById(id: string, lock = false) {
+        const result = await this.db.query(`SELECT * FROM prompts WHERE id = $1${lock ? " FOR UPDATE" : ""}`, [id]);
         return result.rows[0] ? mapPrompt(result.rows[0]) : null;
     }
 
@@ -154,15 +157,18 @@ export class PromptsRepository {
             await this.db.query("DELETE FROM prompt_seed_sources WHERE source LIKE $1", [`${sourcePrefix}%`]);
         }
         await this.db.query("INSERT INTO prompt_seed_sources (source) VALUES ($1) ON CONFLICT (source) DO NOTHING", [source]);
-        for (const prompt of prompts) await this.upsert(prompt);
+        for (const prompt of prompts) await this.upsert(prompt, true);
     }
 
-    async upsert(prompt: PromptRecord) {
+    async upsert(prompt: PromptRecord, seed = false) {
         const result = await this.db.query(
             `
-            INSERT INTO prompts (id, scope, owner_user_id, title, cover_url, prompt, tags, category, preview, github_url, source, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-            ON CONFLICT (id) DO UPDATE SET
+            INSERT INTO prompts (id, scope, owner_user_id, title, cover_url, prompt, tags, category, preview, github_url, source, created_at, updated_at, published)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            ON CONFLICT (id) ${
+                seed
+                    ? "DO NOTHING"
+                    : `DO UPDATE SET
                 scope = EXCLUDED.scope,
                 owner_user_id = EXCLUDED.owner_user_id,
                 title = EXCLUDED.title,
@@ -173,12 +179,34 @@ export class PromptsRepository {
                 preview = EXCLUDED.preview,
                 github_url = EXCLUDED.github_url,
                 source = EXCLUDED.source,
-                updated_at = EXCLUDED.updated_at
+                updated_at = EXCLUDED.updated_at,
+                published = EXCLUDED.published`
+            }
             RETURNING *
             `,
-            [prompt.id, prompt.scope, prompt.ownerUserId || null, prompt.title, prompt.coverUrl, prompt.prompt, jsonParam(prompt.tags), prompt.category, prompt.preview, prompt.githubUrl || null, prompt.source || null, prompt.createdAt, prompt.updatedAt],
+            [
+                prompt.id,
+                prompt.scope,
+                prompt.ownerUserId || null,
+                prompt.title,
+                prompt.coverUrl,
+                prompt.prompt,
+                jsonParam(prompt.tags),
+                prompt.category,
+                prompt.preview,
+                prompt.githubUrl || null,
+                prompt.source || null,
+                prompt.createdAt,
+                prompt.updatedAt,
+                prompt.published !== false,
+            ],
         );
-        return mapPrompt(result.rows[0]);
+        return result.rows[0] ? mapPrompt(result.rows[0]) : prompt;
+    }
+
+    async setPublication(id: string, published: boolean) {
+        const result = await this.db.query("UPDATE prompts SET published = $2, source = NULL, updated_at = now() WHERE id = $1 AND scope = 'library' RETURNING *", [id, published]);
+        return result.rows[0] ? mapPrompt(result.rows[0]) : null;
     }
 
     async delete(id: string) {

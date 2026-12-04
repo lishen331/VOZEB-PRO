@@ -1,3 +1,4 @@
+import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
 
 import { normalizeImagePreviewWidth } from "@/lib/media-image-variant";
@@ -25,6 +26,15 @@ export async function createPublicPromptImage(pathValue: string | null, widthVal
         const source = await readSourceImage(imagePath);
         return sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" }).rotate().resize({ width, withoutEnlargement: true, fit: "inside" }).webp({ quality: 82, effort: 4 }).toBuffer();
     });
+}
+
+export async function readOriginalPublicPromptImage(pathValue: string | null) {
+    const imagePath = normalizePublicPromptImagePath(pathValue);
+    if (!imagePath) return null;
+    const bytes = await readSourceImage(imagePath);
+    const contentType = (await fileTypeFromBuffer(bytes))?.mime;
+    if (!contentType || !["image/jpeg", "image/png", "image/webp"].includes(contentType)) throw new Error("提示词原图格式无效");
+    return { bytes, contentType };
 }
 
 export function promptImageObjectKey(prefix: string, imagePath: string) {

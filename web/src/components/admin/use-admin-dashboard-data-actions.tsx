@@ -12,7 +12,7 @@ import type { AuthSettings, CreatedCdkCode, PublicAnnouncement, PublicCdkCode, P
 import type { PaymentConfigSummary } from "@/lib/payment-config-types";
 import type { AdminSetupSummary } from "@/lib/server/admin-setup-status";
 import type { StoredGenerationLog } from "@/lib/server/generation-log-store";
-import type { Prompt } from "@/services/api/prompts";
+import { saveAdminPrompt, type Prompt } from "@/services/api/prompts";
 import { applyPublicSiteSettings, notifyPublicSettingsChanged } from "@/stores/use-public-session-store";
 import { applyAdminSettingsSaveSnapshot, beginAdminSettingsSave, createAdminSettingsSaveQueue, createAdminSettingsSaveSnapshot, finishAdminSettingsSave, mergeAdminSettingsSaveResponse, restoreAdminSettingsSaveFailure } from "./admin-settings-save";
 import { downloadTextFile, formatCreatedCdkExport, splitTags } from "./admin-dashboard-elements";
@@ -150,6 +150,8 @@ export function useAdminDashboardDataActions({ state }: { state: AdminDashboardS
         setAnnouncementSaving,
         setAnnouncementModalOpen,
         setPromptModalOpen,
+        editingPrompt,
+        setEditingPrompt,
         announcementDraft,
         setAnnouncementDraft,
         stats,
@@ -397,26 +399,39 @@ export function useAdminDashboardDataActions({ state }: { state: AdminDashboardS
     };
 
     const createPrompt = async (value: PromptFormValue) => {
+        if (promptSaving) return;
         setPromptSaving(true);
         try {
-            const response = await fetch("/api/admin/prompts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...value, tags: splitTags(value.tags) }),
-            });
-            const payload = (await response.json()) as { prompt?: Prompt; error?: string };
-            if (!response.ok || !payload.prompt) throw new Error(payload.error || "新增提示词失败");
+            const saved = await saveAdminPrompt({ ...value, tags: splitTags(value.tags) }, editingPrompt?.id);
             promptForm.resetFields();
-            setPromptPage(1);
-            setPromptSearch("");
-            setDebouncedPromptSearch("");
             setPromptModalOpen(false);
-            void loadPrompts(1, "");
-            message.success("公共提示词已新增");
+            setEditingPrompt(null);
+            if (editingPrompt) {
+                setPrompts((items) => items.map((item) => (item.id === saved.id ? saved : item)));
+                await loadPrompts();
+                message.success("公共提示词已更新");
+            } else {
+                setPromptPage(1);
+                setPromptSearch("");
+                setDebouncedPromptSearch("");
+                await loadPrompts(1, "");
+                message.success("公共提示词已新增");
+            }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "新增提示词失败");
+            message.error(error instanceof Error ? error.message : "保存提示词失败");
         } finally {
             setPromptSaving(false);
+        }
+    };
+
+    const changePromptPublication = async (prompt: Prompt, published: boolean) => {
+        try {
+            const saved = await saveAdminPrompt({ published }, prompt.id);
+            setPrompts((items) => items.map((item) => (item.id === saved.id ? saved : item)));
+            await loadPrompts();
+            message.success(published ? "公共提示词已上架" : "公共提示词已下架");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "提示词状态更新失败");
         }
     };
 
@@ -770,7 +785,14 @@ export function useAdminDashboardDataActions({ state }: { state: AdminDashboardS
     };
 
     const openPromptModal = () => {
+        setEditingPrompt(null);
         promptForm.resetFields();
+        setPromptModalOpen(true);
+    };
+
+    const openPromptEditor = (item: Prompt) => {
+        setEditingPrompt(item);
+        promptForm.setFieldsValue({ title: item.title, category: item.category, tags: item.tags.join(", "), coverUrl: item.coverUrl, prompt: item.prompt, preview: item.preview });
         setPromptModalOpen(true);
     };
 
@@ -838,6 +860,8 @@ export function useAdminDashboardDataActions({ state }: { state: AdminDashboardS
         openAnnouncementModal,
         closeAnnouncementModal,
         openPromptModal,
+        openPromptEditor,
+        changePromptPublication,
         closePromptModal,
         updateAnnouncementById,
         deleteAnnouncementById,

@@ -1,6 +1,7 @@
 import { compactApiParams, serializeApiParams } from "@/services/api/request";
 
 export type Prompt = {
+    published?: boolean;
     id: string;
     scope?: "library" | "user";
     ownerUserId?: string;
@@ -52,7 +53,7 @@ export async function fetchPrompts({
             ...(!includeFacets ? { includeFacets: "0" } : {}),
         }),
     );
-    const response = await fetch(`/api/prompts${params.size ? `?${params}` : ""}`);
+    const response = await fetch(`/api/prompts${params.size ? `?${params}` : ""}`, { cache: "no-store" });
     if (!response.ok) throw new Error("获取提示词失败");
     return (await response.json()) as PromptListResponse;
 }
@@ -60,4 +61,15 @@ export async function fetchPrompts({
 export function formatPromptDate(value: string) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+export async function saveAdminPrompt(input: { title?: string; coverUrl?: string; prompt?: string; tags?: string[]; category?: string; preview?: string } | { published: boolean }, id?: string) {
+    const response = await fetch(id ? `/api/admin/prompts/${encodeURIComponent(id)}` : "/api/admin/prompts", {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+    });
+    const result = (await response.json().catch(() => null)) as { prompt?: Prompt; error?: string } | null;
+    if (!response.ok || !result?.prompt) throw new Error(result?.error || "保存提示词失败");
+    return result.prompt;
 }
