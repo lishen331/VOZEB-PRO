@@ -46,6 +46,12 @@ export async function composeOutpainting(source: string, generated: string, geom
     const { width, height, left, top, sourceWidth, sourceHeight } = geometry;
     const decoded = await readImage(generated).rotate().toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     if (decoded.info.width !== width || decoded.info.height !== height) throw new Error("模型返回的扩图尺寸不符，请检查练习渠道的尺寸支持");
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            if (x >= left && x < left + sourceWidth && y >= top && y < top + sourceHeight) continue;
+            if (decoded.data[(y * width + x) * 4 + 3] === 0) throw new Error("模型未填满扩图区域，请重试");
+        }
+    }
     const pixels = await sourcePixels(source, geometry);
     for (let y = 0; y < sourceHeight; y++) pixels.copy(decoded.data, ((top + y) * width + left) * 4, y * sourceWidth * 4, (y + 1) * sourceWidth * 4);
     return pngUrl(

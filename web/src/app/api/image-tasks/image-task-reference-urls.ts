@@ -1,7 +1,7 @@
 import type { ImageTaskReference } from "@/lib/server/image-task-store";
 import { isRemoteMediaUrl } from "@/lib/browser-media-url";
 import { writeReferenceImageDataUrl } from "@/lib/server/reference-asset-store";
-import { createSignedReferenceAssetUrl, signGenerationAssetInputUrl, signReferenceAssetInputUrl } from "@/lib/server/reference-asset-access";
+import { createSignedGenerationAssetUrl, createSignedReferenceAssetUrl } from "@/lib/server/reference-asset-access";
 import { resolvePublicRequestOrigin } from "@/lib/server/public-request-origin";
 import { requireManagedMediaInputOwner } from "@/lib/server/managed-media-input-access";
 
@@ -17,11 +17,13 @@ export function jsonImageReferenceRequestUrl(reference: ImageTaskReference, orig
 
 export async function publicImageReferenceRequestUrl(reference: ImageTaskReference, origin: string, publicOrigin: string, context: { ownerUserId: string; taskId: string }) {
     const candidates = referenceRequestUrlCandidates(reference, origin);
-    const managedCandidate = candidates.map((value) => managedMediaInput(value, origin, publicOrigin)).find((value): value is { value: string; pathname: string; scope: "reference" | "generation" } => Boolean(value));
+    const managedCandidate = candidates.map((value) => managedMediaInput(value, origin, publicOrigin)).find((value): value is { pathname: string; scope: "reference" | "generation" } => Boolean(value));
     if (managedCandidate) {
         const registeredOwnerUserId = await requireManagedMediaInputOwner(managedCandidate.pathname, { id: context.ownerUserId, role: "user" }, managedCandidate.scope);
-        const signedUrl = managedCandidate.scope === "reference" ? signReferenceAssetInputUrl(managedCandidate.value, publicOrigin, registeredOwnerUserId) : signGenerationAssetInputUrl(managedCandidate.value, publicOrigin, registeredOwnerUserId);
-        if (signedUrl !== managedCandidate.value) return signedUrl;
+        const token = managedCandidate.pathname.split("/").slice(3).map(decodeURIComponent).join("/");
+        const sign = managedCandidate.scope === "reference" ? createSignedReferenceAssetUrl : createSignedGenerationAssetUrl;
+        const signedUrl = sign(token, publicOrigin, registeredOwnerUserId);
+        if (signedUrl) return signedUrl;
         throw new Error("站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
     }
     const publicCandidate = candidates.find((value) => isExternalPublicMediaUrl(value));
@@ -43,8 +45,8 @@ function managedMediaInput(value: string, internalOrigin: string, publicOrigin: 
         const internalSiteOrigin = new URL(internalOrigin).origin;
         const url = new URL(value, internalSiteOrigin);
         if (url.origin !== publicSiteOrigin && url.origin !== internalSiteOrigin) return null;
-        if (url.pathname.startsWith("/api/reference-assets/")) return { value, pathname: url.pathname, scope: "reference" as const };
-        if (url.pathname.startsWith("/api/generation-log-assets/")) return { value, pathname: url.pathname, scope: "generation" as const };
+        if (url.pathname.startsWith("/api/reference-assets/")) return { pathname: url.pathname, scope: "reference" as const };
+        if (url.pathname.startsWith("/api/generation-log-assets/")) return { pathname: url.pathname, scope: "generation" as const };
     } catch {
         return null;
     }
