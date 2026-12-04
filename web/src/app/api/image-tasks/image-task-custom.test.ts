@@ -327,3 +327,42 @@ describe("declarative image request size", () => {
         });
     });
 });
+
+it("sends no auto image parameters and polls a WCAPIS Nano task using its original ID", async () => {
+    mocks.fetchInternalApi.mockClear();
+    mocks.fetchInternalApi.mockResolvedValueOnce(Response.json({ code: 0, data: { task_id: "wc/nano", status: "queued" } }));
+    mocks.fetchInternalApi.mockResolvedValueOnce(Response.json({ code: 0, data: { status: "completed", metadata: { url: "https://fixture.invalid/result.png" } } }));
+    const task = {
+        id: "wc-nano",
+        userId: "fixture",
+        kind: "generation",
+        prompt: "fixture",
+        references: [],
+        config: {
+            model: "nano-banana2",
+            apiFormat: "openai",
+            apiKey: "system",
+            baseUrl: "/api/ai/system/wc",
+            quality: "auto",
+            resolution: "auto",
+            size: "auto",
+            advancedConfig: {
+                ...emptyAdvancedConfig(),
+                protocol: "wcapis-nano-image",
+                createPath: "/v1/images/generations",
+                queryPath: "/v1/videos/:task_id",
+                resultField: "metadata.url / data.metadata.url / data",
+                statusField: "status / data.status",
+                taskIdField: "task_id / id / data.task_id / data.id",
+            },
+        },
+    } as unknown as ImageTask;
+    const result = await runCustomImageTask(task, "http://fixture", "https://app.fixture", "", true);
+    expect(result).toMatchObject({ pending: { id: "wc/nano" } });
+    const [url, init] = mocks.fetchInternalApi.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://fixture/api/ai/system/wc/v1/images/generations");
+    expect(JSON.parse(String(init.body))).toEqual({ model: "nano-banana2", prompt: "fixture", async: true, n: 1, response_format: "url" });
+    if (!result.pending) throw new Error("Missing pending task");
+    await expect(pollCustomImageTask(task, result.pending.id, result.pending.mediaBaseUrl, result.pending.pollBaseUrl, "", true)).resolves.toMatchObject({ remoteUrl: "https://fixture.invalid/result.png" });
+    expect(mocks.fetchInternalApi.mock.calls[1][0]).toContain("/v1/videos/wc%2Fnano");
+});

@@ -2,6 +2,7 @@ import { isOfficialWorkflowQueryPath, queryRunningHubTask } from "@/lib/server/r
 import type { ImageTask } from "@/lib/server/image-task-store";
 import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 import { buildProviderQueryRequest, buildProviderRequest, isProviderResponseFailure, readProviderError, readProviderString, readProviderValue } from "@/lib/server/provider-task-config";
+import { wcapisImageOptions } from "./wcapis-image-request";
 import { imagePixelTier, requestedImageResolution } from "@/lib/image-generation-params";
 import { buildYumengImageRequest, resolveYumengImageResolution } from "@/lib/yumeng-model-center";
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
@@ -59,6 +60,21 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
         const url = taskUrl(config, advanced.createPath, origin);
         const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext);
         headers.set("content-type", "application/json");
+        const response = await imageSubmissionFetch(config, url, { method: "POST", headers, body: JSON.stringify(payload), cache: "no-store" });
+        return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
+    }
+    if (advanced.protocol === "wcapis-nano-image") {
+        if (task.mask) throw new GenerationSubmissionSafeFailure("WCAPIS Nano Banana 不支持蒙版编辑");
+        const { size, quality, aspectRatio } = wcapisImageOptions(config);
+        const context = { ownerUserId: task.userId, taskId: task.id };
+        const images = await Promise.all(task.references.map((reference) => publicImageReferenceRequestUrl(reference, origin, publicOrigin, context))).catch((error: unknown) => {
+            throw new GenerationSubmissionSafeFailure(error instanceof Error ? error.message : "参考图无法读取");
+        });
+        if (images.some((url) => !/^https:\/\//i.test(url))) throw new GenerationSubmissionSafeFailure("WCAPIS 参考图必须是可访问的 HTTPS 地址");
+        const url = taskUrl(config, advanced.createPath, origin);
+        const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext);
+        headers.set("content-type", "application/json");
+        const payload = { model: config.model, prompt: task.upstreamPrompt || buildImageTaskPrompt(task), async: true, n: 1, response_format: "url", size, quality, aspect_ratio: aspectRatio, ...(images.length ? { images } : {}) };
         const response = await imageSubmissionFetch(config, url, { method: "POST", headers, body: JSON.stringify(payload), cache: "no-store" });
         return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
     }
@@ -173,7 +189,7 @@ async function parseDeclarativeSubmission(task: ImageTask, response: Response, u
     if (!response.ok) throw imageSubmissionResponseError(response.status, await readFetchError(response, "自定义图片接口调用失败"));
     const data = await parseImageSubmissionJson<ImageApiResponse>(task, response);
     return parseChargedImageResponse(task, response, async () => {
-        if (isProviderResponseFailure(data, advanced.successCodes)) throw new ImageUpstreamTerminalError(readProviderError(data) || "自定义图片接口返回失败");
+        if (isProviderResponseFailure(data, advanced.successCodes, advanced.protocol === "wcapis-nano-image")) throw new ImageUpstreamTerminalError(readProviderError(data) || "自定义图片接口返回失败");
         const mediaBaseUrl = response.headers.get("x-vozeb-pro-upstream-url") || url;
         const direct = configuredImageResult(data, mediaBaseUrl, task, usesExplicitImageDetail(task));
         if (direct) return direct;
@@ -231,7 +247,7 @@ export async function pollCustomImageTask(task: ImageTask, taskId: string, media
             }
             const data = (await response.json().catch(() => null)) as ImageApiResponse | null;
             const explicitDetail = usesExplicitImageDetail(task);
-            if (!data || isProviderResponseFailure(data, successCodes)) {
+            if (!data || isProviderResponseFailure(data, successCodes, config.advancedConfig?.protocol === "wcapis-nano-image")) {
                 const error = readProviderError(data) || "自定义图片任务查询失败";
                 if (explicitDetail) throw new ImageQueryContractError(error);
                 throw new ImageUpstreamTerminalError(error);
@@ -252,8 +268,13 @@ export async function pollCustomImageTask(task: ImageTask, taskId: string, media
                 }
                 if (!status || !isPendingImageStatus(status)) throw new ImageQueryContractError("自定义图片任务详情未返回可识别的状态");
             } else {
+                const nano = config.advancedConfig?.protocol === "wcapis-nano-image";
+                if (nano && ["failed", "failure", "error", "canceled", "cancelled", "expired"].includes(status)) {
+                    throw new ImageUpstreamTerminalError(readProviderError(data) || `WCAPIS 图片任务状态：${status}`);
+                }
                 const result = configuredImageResult(data, resultBaseUrl, task);
-                if (result) return result;
+                if (result && (!nano || ["completed", "succeeded", "success", "done"].includes(status))) return result;
+                if (nano && (!status || !isPendingImageStatus(status))) throw new ImageQueryContractError("WCAPIS 图片任务已结束但没有可用结果，或没有返回有效状态");
                 if (!isPendingImageStatus(status)) throw new ImageUpstreamTerminalError(readProviderError(data) || "自定义图片任务完成但没有返回图片");
             }
             lastError = "";
@@ -276,8 +297,10 @@ function usesExplicitImageDetail(task: ImageTask) {
 }
 
 function configuredImageResult(data: ImageApiResponse, baseUrl: string, task: ImageTask, configuredOnly = false): ImageTaskResult | null {
-    const configured = findImageResults(readProviderValue(data, task.config.advancedConfig?.resultField), baseUrl, task.config);
-    const discovered = configuredOnly ? [] : findImageResults(data, baseUrl, task.config);
+    const value = readProviderValue(data, task.config.advancedConfig?.resultField);
+    const nano = task.config.advancedConfig?.protocol === "wcapis-nano-image";
+    const configured = findImageResults(nano && typeof value === "string" ? { url: value } : value, baseUrl, task.config);
+    const discovered = configuredOnly || nano ? [] : findImageResults(data, baseUrl, task.config);
     const images = discovered.length > configured.length ? discovered : configured;
     return images.length ? { ...images[0], results: images } : null;
 }
