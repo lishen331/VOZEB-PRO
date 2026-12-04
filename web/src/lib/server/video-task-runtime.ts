@@ -21,6 +21,7 @@ import {
     readVideoProviderId,
     readVideoProviderStatus,
     readVideoProviderUrl,
+    readWcapisVideoUrl,
     videoProviderContentPath,
     videoProviderMediaUrl,
 } from "@/lib/server/video-provider-response";
@@ -140,11 +141,12 @@ async function submitQueuedPracticeVideo(task: VideoTask, origin: string, cookie
         const providerError = readProviderError(data);
         const config = task.config.advancedConfig;
         const flatContract = usesFlatVideoTaskContract(config);
-        const failed = isProviderResponseFailure(data, config?.successCodes, flatContract);
+        const wcapis = config?.protocol === "wcapis-seedance";
+        const failed = isProviderResponseFailure(data, config?.successCodes, flatContract || wcapis);
         const upstreamId = agnes ? readAgnesVideoId(data) : readVideoProviderId(data, config?.taskIdField || (flatContract ? "result.taskId" : undefined), flatContract);
         await traceVideoSubmissionEnvelope(data, upstreamId, failed, task.prompt || "", task.config.apiKey);
         if (failed) throw new Error(providerError || "视频接口请求失败");
-        if (!upstreamId && flatContract) throw new GenerationSubmissionUncertainError("视频接口已响应，但未返回配置的任务 ID");
+        if (!upstreamId && (flatContract || wcapis)) throw new GenerationSubmissionUncertainError("视频接口已响应，但未返回配置的任务 ID");
         if (!upstreamId) throw new Error(providerError || "视频接口没有返回任务 ID");
         const attempts = finishGenerationAttempt(started.attempts, started.attempt.attemptNo, { status: "succeeded" });
         const upstream = { ...task.upstream, id: upstreamId, ...(agnes ? { queryPath: agnesVideoQueryPath(task.config.model) } : {}) };
@@ -195,13 +197,22 @@ export async function queryVideoTaskUpstream(task: VideoTask, origin: string, co
     const data = await queryVideoUpstream(task, origin, cookie, workerUserId);
     const status = readVideoProviderStatus(data, task.config.advancedConfig?.statusField);
     const flatContract = usesFlatVideoTaskContract(task.config.advancedConfig);
+    const wcapis = task.config.advancedConfig?.protocol === "wcapis-seedance";
     const configuredResult = flatContract ? readProviderString(data, task.config.advancedConfig?.resultField || "result.result.videoUrl", []) : "";
-    const resultUrl = flatContract ? (VIDEO_PROVIDER_SUCCESS.has(status) && isVideoProviderMediaUrl(configuredResult) ? configuredResult : "") : readVideoProviderUrl(data, task.config.advancedConfig?.resultField);
-    if (isProviderResponseFailure(data, task.config.advancedConfig?.successCodes, flatContract) || VIDEO_PROVIDER_FAILED.has(status)) {
+    const resultUrl = flatContract
+        ? VIDEO_PROVIDER_SUCCESS.has(status) && isVideoProviderMediaUrl(configuredResult)
+            ? configuredResult
+            : ""
+        : wcapis
+          ? VIDEO_PROVIDER_SUCCESS.has(status)
+              ? readWcapisVideoUrl(data)
+              : ""
+          : readVideoProviderUrl(data, task.config.advancedConfig?.resultField);
+    if (isProviderResponseFailure(data, task.config.advancedConfig?.successCodes, flatContract || wcapis) || VIDEO_PROVIDER_FAILED.has(status)) {
         const detailError = flatContract ? readProviderString(data, "result.errorMessage", []) : "";
         return { state: "failed", status: status || "failed", error: detailError || readProviderError(data) || "视频生成失败" };
     }
-    const contentPath = !resultUrl && VIDEO_PROVIDER_SUCCESS.has(status) ? videoProviderContentPath(task.config.advancedConfig?.resultField, task.upstream.id) : "";
+    const contentPath = !resultUrl && (wcapis ? status === "completed" : VIDEO_PROVIDER_SUCCESS.has(status)) ? videoProviderContentPath(task.config.advancedConfig?.resultField, task.upstream.id) : "";
     if (resultUrl || contentPath) return { state: "result_ready", status: status || "completed", resultUrl: resultUrl || contentPath };
     if (VIDEO_PROVIDER_SUCCESS.has(status)) return { state: "failed", status: status || "completed", error: "视频任务已完成但没有返回有效视频地址" };
     return { state: "pending", status: status || "processing" };

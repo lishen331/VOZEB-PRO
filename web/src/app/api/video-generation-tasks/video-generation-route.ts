@@ -667,7 +667,8 @@ export async function createUpstream(
     const multipart = channel.advancedConfig?.requestTemplate?.trim().toLowerCase().startsWith("multipart/form-data") === true;
     const flatContract = !workflow && !multipart && usesFlatVideoTaskContract(channel.advancedConfig);
     let flatPayload: Record<string, unknown> | undefined;
-    if (flatContract) {
+    const wcapis = channel.advancedConfig?.protocol === "wcapis-seedance";
+    if (flatContract || wcapis) {
         try {
             flatPayload = buildCustomVideoRequestPayload({ channel, prompt, raw, references: providerReferences });
         } catch (error) {
@@ -786,7 +787,7 @@ export async function createUpstream(
         const providerError = readProviderError(data);
         const advanced = channel.advancedConfig;
         const upstreamTaskId = readVideoProviderId(data, advanced?.taskIdField || (flatContract ? "result.taskId" : undefined), flatContract);
-        const failed = isProviderResponseFailure(data, advanced?.successCodes, flatContract);
+        const failed = isProviderResponseFailure(data, advanced?.successCodes, flatContract || wcapis);
         await traceVideoSubmissionEnvelope(data, upstreamTaskId, failed, prompt, channel.apiKey);
         if (failed) {
             const pointsCost = billedPointsCost(response.headers.get("x-vozeb-pro-points-cost"));
@@ -795,7 +796,7 @@ export async function createUpstream(
                 await refundGenerationCharge({ userId, receiptId: billingReceiptId, model: generationModelId(channel), usageKind: "video", units: videoUnits(raw, multipliers), idempotencyKey: `video-request:${billingRequestId}:refund` });
             throw new SafeCandidateFailure(providerError || "视频接口请求失败");
         }
-        const resultUrl = flatContract ? "" : readVideoProviderUrl(data, advanced?.resultField);
+        const resultUrl = flatContract || wcapis ? "" : readVideoProviderUrl(data, advanced?.resultField);
         const id = upstreamTaskId || (resultUrl ? `direct:${Date.now()}` : "");
         if (!id) {
             throw new VideoSubmissionUncertainError((!flatContract && providerError) || "视频接口没有返回任务 ID", videoSubmissionBilling(response.headers, raw, multipliers));

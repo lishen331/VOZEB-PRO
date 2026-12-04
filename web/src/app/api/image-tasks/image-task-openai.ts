@@ -1,4 +1,5 @@
 import { withMediaDiagnosticScope } from "@/lib/server/media-task-trace";
+import { wcapisImageOptions } from "./wcapis-image-request";
 import { imagePixelTier, requestedImageResolution, upstreamImageQuality } from "@/lib/image-generation-params";
 import { after, NextResponse } from "next/server";
 
@@ -135,8 +136,10 @@ export async function runOpenAiImageTask(task: ImageTask, origin: string, public
 
 async function runObservedOpenAiImageTask(task: ImageTask, origin: string, publicOrigin: string, cookie: string, singleStep = false): Promise<ImageTaskRunResult> {
     const config = task.config;
-    const quality = upstreamImageQuality(config);
-    const requestSize = task.practiceOutpainting ? config.size : resolveRequestSize(imagePixelTier(config), config.size || "auto");
+    const wcapis = config.advancedConfig?.protocol === "wcapis-gpt-image";
+    const options = wcapis ? wcapisImageOptions(config) : undefined;
+    const quality = options ? options.quality : upstreamImageQuality(config);
+    const requestSize = options ? options.size : task.practiceOutpainting ? config.size : resolveRequestSize(imagePixelTier(config), config.size || "auto");
     const globalPreset = globalAiOpcImagePreset(config);
     if (globalPreset) return runGlobalAiOpcImageTask(task, origin, publicOrigin, cookie, quality, requestSize, singleStep);
     const path = await openAiImageTaskPath(config, task.kind);
@@ -145,10 +148,10 @@ async function runObservedOpenAiImageTask(task: ImageTask, origin: string, publi
     const responseFormat = await preferredImageResponseFormat(config);
     // Do not substitute a JSON or Responses request for a native practice mask.
     const nativePracticeMask = task.mask && (task.practiceOutpainting || task.practiceImageTool === "local-edit");
-    const allowProtocolFallback = !nativePracticeMask && allowsImageProtocolFallback(config);
-    const allowFormatFallback = !nativePracticeMask && allowsImageResponseFormatFallback(config);
-    const sendResponseFormat = allowProtocolFallback || Boolean(explicitImageResponseFormat(config)) || responseFormat !== "url";
-    const useJsonImageEdit = task.kind === "edit" && !nativePracticeMask && (await shouldUseJsonImageEdit(config));
+    const allowProtocolFallback = !wcapis && !nativePracticeMask && allowsImageProtocolFallback(config);
+    const allowFormatFallback = !wcapis && !nativePracticeMask && allowsImageResponseFormatFallback(config);
+    const sendResponseFormat = !wcapis && (allowProtocolFallback || Boolean(explicitImageResponseFormat(config)) || responseFormat !== "url");
+    const useJsonImageEdit = task.kind === "edit" && !wcapis && !nativePracticeMask && (await shouldUseJsonImageEdit(config));
     if (useJsonImageEdit) return runOpenAiJsonImageEditTask(task, url, origin, publicOrigin, quality, requestSize, cookie, responseFormat, singleStep);
     let response: Response;
 
@@ -175,7 +178,7 @@ async function runObservedOpenAiImageTask(task: ImageTask, origin: string, publi
             ...(config.outputMode === "layers" ? {} : { n: 1 }),
             ...(quality ? { quality } : {}),
             ...(requestSize ? { size: requestSize } : {}),
-            ...(sendResponseFormat ? { response_format: responseFormat, output_format: IMAGE_OUTPUT_FORMAT } : {}),
+            ...(wcapis ? { output_format: IMAGE_OUTPUT_FORMAT, ...(config.outputBackground === "transparent" ? { background: "transparent" } : {}) } : sendResponseFormat ? { response_format: responseFormat, output_format: IMAGE_OUTPUT_FORMAT } : {}),
         };
         response = await imageSubmissionFetch(config, url, {
             method: "POST",

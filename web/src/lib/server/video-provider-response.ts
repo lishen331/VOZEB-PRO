@@ -30,6 +30,17 @@ export function readVideoProviderStatus(value: unknown, configuredPath?: string)
     return readProviderString(value, configuredPath, VIDEO_PROVIDER_STATUS_KEYS).toLowerCase();
 }
 
+export function readWcapisVideoUrl(value: unknown) {
+    const fields = ["result.url", "video.url", "video_url", "result_url", "url", "content.video_url", "content.url"];
+    for (const prefix of ["", "data."]) {
+        for (const field of fields) {
+            const url = readProviderString(value, prefix + field, []);
+            if (isVideoProviderMediaUrl(url)) return url;
+        }
+    }
+    return "";
+}
+
 export function readVideoProviderUrl(value: unknown, configuredPath?: string) {
     const configured = readProviderString(value, configuredPath, []);
     // New API wraps the actual signed media URL several levels below `data`,

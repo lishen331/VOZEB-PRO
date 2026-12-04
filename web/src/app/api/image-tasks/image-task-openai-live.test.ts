@@ -877,3 +877,21 @@ it("sends the exact AI outpainting canvas size, prompt and PNG mask over multipa
         await new Promise<void>((resolve, reject) => fixture.server.close((error?: Error) => (error ? reject(error) : resolve())));
     }
 });
+
+it("uses ordered WCAPIS multipart fields without changing legacy edits", async () => {
+    const { buildImageEditFormData } = await import("./image-task-support");
+    const references = [
+        { name: "first.png", dataUrl: PNG_DATA_URL },
+        { name: "second.png", dataUrl: PNG_DATA_URL },
+    ];
+    const config = { model: "gpt-image-2", advancedConfig: { protocol: "wcapis-gpt-image" }, outputBackground: "transparent" };
+    const build = (protocol: string, count: number) =>
+        buildImageEditFormData({ prompt: "fixture", references: references.slice(0, count), config: { ...config, advancedConfig: { protocol } } } as unknown as ImageTask, undefined, undefined, "http://fixture", "", "url", false);
+    const result = await build("wcapis-gpt-image", 2);
+    expect(result.getAll("image[]").map((item) => (item as File).name)).toEqual(["first.png", "second.png"]);
+    expect(result.has("response_format")).toBe(false);
+    expect(result.get("output_format")).toBe("png");
+    expect(result.get("background")).toBe("transparent");
+    expect((await build("wcapis-gpt-image", 1)).getAll("image")).toHaveLength(1);
+    expect((await build("openai", 2)).getAll("image")).toHaveLength(2);
+});
