@@ -49,6 +49,9 @@ describe("channel protocol registry", () => {
             "sub2api",
             "newapi",
             "runninghub",
+            "wcapis-gpt-image",
+            "wcapis-nano-image",
+            "wcapis-seedance",
             "custom",
             "compatible",
             "auto",
@@ -398,4 +401,23 @@ describe("channel protocol registry", () => {
             requestTemplate: expect.stringContaining("{{seconds_string}}"),
         });
     });
+});
+
+it("keeps all WCAPIS presets bound to just their documented model and preserves settings round-trip", async () => {
+    const { normalizeSystemChannelAdvancedConfig } = await import("./auth/store-normalizers-channel");
+    const entries = [
+        ["wcapis-gpt-image", "gpt-image-2"],
+        ["wcapis-nano-image", "nano-banana2"],
+        ["wcapis-seedance", "doubao-seedance-2-0-260128"],
+    ] as const;
+    for (const [protocol, model] of entries) {
+        const newChannel = applyChannelProtocol({ ...channel, baseUrl: "", models: [] }, protocol);
+        expect(newChannel.baseUrl).toBe("https://ai.wcapis.com");
+        expect(newChannel.models).toEqual([model]);
+        expect(newChannel.enabled).toBe(false);
+        expect(channelSupportsModelCatalog(newChannel)).toBe(false);
+        expect(channelProtocolValidationErrors(newChannel)).toEqual([]);
+        const advanced = normalizeSystemChannelAdvancedConfig(newChannel.advancedConfig);
+        expect(resolveChannelModelConfig(advanced, model)?.protocol).toBe(protocol);
+    }
 });

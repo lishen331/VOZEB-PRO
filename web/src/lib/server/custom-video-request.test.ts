@@ -95,3 +95,40 @@ describe("custom video request payload", () => {
         expect(payload.model).toBe("MiniMax-H3-Lite");
     });
 });
+
+describe("WCAPIS Seedance request", () => {
+    const channel = { ...h3Channel, model: "doubao-seedance-2-0-260128", advancedConfig: { protocol: "wcapis-seedance" } } as unknown as Parameters<typeof buildCustomVideoRequestPayload>[0]["channel"];
+    const raw = { videoSeconds: "6", vquality: "720p", size: "16:9", videoGenerateAudio: false, videoWatermark: true };
+    it("sends the prompt once and an empty media array for text-to-video", () => {
+        expect(buildCustomVideoRequestPayload({ channel, prompt: "fixture", raw, references: [] })).toEqual({
+            model: channel.model,
+            prompt: "fixture",
+            seconds: 6,
+            metadata: { resolution: "720p", ratio: "16:9", generate_audio: false, watermark: true, content: [] },
+        });
+    });
+    it("preserves the first/last frame and reference image/video roles", () => {
+        const urls = ["first.png", "last.png", "ref.png", "ref.mp4"].map((file) => `https://cdn.example/${file}`);
+        const result = buildCustomVideoRequestPayload({
+            channel,
+            prompt: "fixture",
+            raw,
+            references: [
+                { type: "image", role: "first_frame", url: urls[0] },
+                { type: "image", role: "last_frame", url: urls[1] },
+                { type: "image", url: urls[2] },
+                { type: "video", url: urls[3] },
+            ],
+        });
+        expect(result).toMatchObject({
+            metadata: {
+                content: [
+                    { type: "image_url", role: "first_frame", image_url: { url: urls[0] } },
+                    { type: "image_url", role: "last_frame", image_url: { url: urls[1] } },
+                    { type: "image_url", role: "reference_image", image_url: { url: urls[2] } },
+                    { type: "video_url", role: "reference_video", video_url: { url: urls[3] } },
+                ],
+            },
+        });
+    });
+});

@@ -1445,3 +1445,29 @@ function unsafeBody(source: string) {
         },
     });
 }
+
+it("routes WCAPIS Seedance literally and bills using metadata resolution without changing the request", async () => {
+    vi.restoreAllMocks();
+    const model = "doubao-seedance-2-0-260128";
+    mocks.consumeUserPoints.mockReset().mockResolvedValue(pointCharge());
+    mocks.safeUrl.mockResolvedValue(true);
+    mocks.getAuthSettings.mockResolvedValue({
+        generationPointMultipliers: { videoQuality: { "720": 2, "1080": 5 }, videoSeconds: { "6": 3 } },
+        logicalModels: [logicalModel(model, "video", model)],
+        systemChannels: [{ id: "channel-one", enabled: true, baseUrl: "https://wcapis.fixture.invalid", apiKey: "fixture-key", apiFormat: "openai", models: [model], advancedConfig: { protocol: "wcapis-seedance" } }],
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ id: "wc-one", status: "queued" }));
+    const payload = { model, prompt: "fixture", seconds: 6, metadata: { resolution: "1080p", content: [] } };
+    const result = await POST(
+        new Request("http://localhost/api/ai/system/channel-one/v1/videos", {
+            method: "POST",
+            headers: { "content-type": "application/json", ...systemModelHeaders(model, model) },
+            body: JSON.stringify(payload),
+        }),
+        { params: Promise.resolve({ channelId: "channel-one", path: ["v1", "videos"] }) },
+    );
+    expect(result.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://wcapis.fixture.invalid/v1/videos");
+    expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0][1]?.body as ArrayBuffer))).toEqual(payload);
+    expect(mocks.consumeUserPoints).toHaveBeenCalledWith("user-one", model, 15, "video", expect.any(String), expect.any(String));
+});

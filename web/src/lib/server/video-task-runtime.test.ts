@@ -512,3 +512,31 @@ function videoTask(patch: Partial<VideoTask> = {}): VideoTask {
 function json(value: unknown, status = 200) {
     return Response.json(value, { status });
 }
+
+it("uses the returned WCAPIS video URL, and only downloads by task ID on completed", async () => {
+    const initial = videoTask();
+    const task = videoTask({
+        config: {
+            ...initial.config,
+            model: "doubao-seedance-2-0-260128",
+            advancedConfig: {
+                protocol: "wcapis-seedance",
+                queryPath: "/v1/videos/:task_id",
+                resultField: "/v1/videos/:task_id/content",
+                statusField: "status / data.status",
+                successCodes: ["0"],
+            } as NonNullable<VideoTask["config"]["advancedConfig"]>,
+        },
+    });
+    mocks.fetchInternalApi.mockClear();
+    mocks.fetchInternalApi.mockResolvedValueOnce(json({ code: 0, data: { status: "completed", result: { url: "https://fixture.invalid/video.mp4" } } }));
+    mocks.fetchInternalApi.mockResolvedValueOnce(json({ status: "completed" }));
+    mocks.fetchInternalApi.mockResolvedValueOnce(json({ status: "done" }));
+    mocks.fetchInternalApi.mockResolvedValueOnce(json({ code: 2, data: { status: "processing" } }));
+    const query = () => queryVideoTaskUpstream(task, "http://localhost", "session=test");
+    await expect(query()).resolves.toMatchObject({ state: "result_ready", resultUrl: "https://fixture.invalid/video.mp4" });
+    await expect(query()).resolves.toMatchObject({ state: "result_ready", resultUrl: `/v1/videos/${task.upstream.id}/content` });
+    await expect(query()).resolves.toMatchObject({ state: "failed", status: "done" });
+    await expect(query()).resolves.toMatchObject({ state: "failed" });
+    expect(mocks.fetchInternalApi.mock.calls.every(([url]) => String(url).endsWith(`/v1/videos/${task.upstream.id}`))).toBe(true);
+});
