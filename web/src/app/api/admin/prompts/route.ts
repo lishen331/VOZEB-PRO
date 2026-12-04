@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     const pageSize = Math.max(1, Math.min(100, Number(params.get("pageSize")) || 20));
     const result = await listPrompts({
         scope: "library",
+        includeUnpublished: true,
         keyword: params.get("keyword") || "",
         tags: params.getAll("tag").filter(Boolean),
         category: params.get("category") || "",

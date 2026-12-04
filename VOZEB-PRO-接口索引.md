@@ -125,7 +125,7 @@
 | PATCH | `/api/admin/practice-script/agents/[agentKey]` | 管理员 | [route.ts](web/src/app/api/admin/practice-script/agents/[agentKey]/route.ts) | [postgres](web/src/lib/server/database/postgres.ts)<br>[script-agent-domain](web/src/lib/server/script-agent-domain.ts)<br>[script-agent-skills](web/src/lib/server/script-agent-skills.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / practice-script / agents / [agentKey]：更新 |
 | GET | `/api/admin/practice-script/overview` | 管理员 | [route.ts](web/src/app/api/admin/practice-script/overview/route.ts) | [postgres](web/src/lib/server/database/postgres.ts)<br>[script-agent-repository](web/src/lib/server/database/script-agent-repository.ts)<br>[script-agent-skills](web/src/lib/server/script-agent-skills.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / practice-script / 概览：查询 |
 | GET, POST | `/api/admin/prompts` | 管理员 | [route.ts](web/src/app/api/admin/prompts/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 管理后台 / 提示词：查询、提交/执行 |
-| DELETE, PATCH | `/api/admin/prompts/[id]` | 管理员 | [route.ts](web/src/app/api/admin/prompts/[id]/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 管理后台 / 提示词 / 单项：更新、删除 |
+| DELETE, PATCH | `/api/admin/prompts/[id]` | 管理员 | [route.ts](web/src/app/api/admin/prompts/[id]/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 编辑公共提示词，按 published 上架或下架，以及删除记录 |
 | GET, POST | `/api/admin/rbac/administrators` | 管理员 | [route.ts](web/src/app/api/admin/rbac/administrators/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / administrators：查询、提交/执行 |
 | DELETE, PATCH | `/api/admin/rbac/administrators/[id]` | 管理员 | [route.ts](web/src/app/api/admin/rbac/administrators/[id]/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / administrators / 单项：更新、删除 |
 | GET, POST | `/api/admin/rbac/roles` | 管理员 | [route.ts](web/src/app/api/admin/rbac/roles/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / roles：查询、提交/执行 |
@@ -577,7 +577,7 @@
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/api/prompts` | 公开 | [route.ts](web/src/app/api/prompts/route.ts) | [store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 提示词：查询 |
+| GET | `/api/prompts` | 公开 | [route.ts](web/src/app/api/prompts/route.ts) | [store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 分页、筛选或随机读取已上架公共提示词 |
 
 ### `public`（17）
 
@@ -585,7 +585,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/public/gallery` | 公开 | [route.ts](web/src/app/api/public/gallery/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品广场：查询 |
 | GET | `/api/public/gallery/ranking` | 公开 | [route.ts](web/src/app/api/public/gallery/ranking/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品广场 / 排行：查询 |
-| GET | `/api/public/prompt-images` | 公开 | [route.ts](web/src/app/api/public/prompt-images/route.ts) | [public-prompt-image](web/src/lib/server/public-prompt-image.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 公开访问 / 提示词图片：查询 |
+| GET | `/api/public/prompt-images` | 公开 | [route.ts](web/src/app/api/public/prompt-images/route.ts) | [public-prompt-image](web/src/lib/server/public-prompt-image.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 读取提示词封面缩略图；format=original 返回原图 |
 | GET | `/api/public/qwen-voice-previews/[file]` | 公开 | [route.ts](web/src/app/api/public/qwen-voice-previews/[file]/route.ts) | [object-storage-client](web/src/lib/server/object-storage-client.ts)<br>[object-storage-config](web/src/lib/server/object-storage-config.ts)<br>[qwen-voice-catalog](web/src/lib/qwen-voice-catalog.ts) | PostgreSQL、作品与社区数据 | 公开访问 / qwen-voice-previews / [file]：查询 |
 | GET | `/api/public/users/[userId]` | 公开 | [route.ts](web/src/app/api/public/users/[userId]/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户：查询 |
 | GET, HEAD | `/api/public/users/[userId]/avatar` | 公开 | [route.ts](web/src/app/api/public/users/[userId]/avatar/route.ts) | [object-storage-service](web/src/lib/server/object-storage-service.ts)<br>[reference-asset-store](web/src/lib/server/reference-asset-store.ts)<br>[data-dir](web/src/lib/server/data-dir.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 公开访问 / 用户 / 指定用户 / 头像：查询、读取元数据 |
