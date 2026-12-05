@@ -152,7 +152,7 @@ export default async function SharePage({ params }: SharePageProps) {
                     <aside className="min-w-0 border-t border-[var(--gm-border)] pt-4 lg:rounded-lg lg:border lg:bg-[var(--gm-surface)] lg:p-4 lg:pt-4" aria-label="作品信息">
                         <div className="lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1">
                             <div className="flex min-w-0 items-center justify-between gap-3">
-                                {work.authorUsername ? (
+                                {work.publicationOrigin !== "official" && work.authorUsername ? (
                                     <Link href={`/u/${encodeURIComponent(work.authorUsername)}`} className="flex min-w-0 items-center gap-2.5 rounded-md hover:text-[var(--gm-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                                         {authorIdentity}
                                     </Link>
