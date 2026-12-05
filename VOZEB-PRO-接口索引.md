@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-12-03。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **449** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-05。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **454** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -23,13 +23,13 @@
 
 ## 接口总览
 
-- Route 文件：**449**
-- 方法出现次数：DELETE 66、GET 229、HEAD 6、PATCH 63、POST 249、PUT 18
-- 一级域：`admin` 137、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 5、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 7、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`one-click-film` 45、`points` 1、`practice` 29、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
+- Route 文件：**454**
+- 方法出现次数：DELETE 66、GET 233、HEAD 6、PATCH 64、POST 253、PUT 18
+- 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 5、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`one-click-film` 45、`points` 1、`practice` 29、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
 
 ## 按业务域索引
 
-### `admin`（137）
+### `admin`（141）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -152,8 +152,11 @@
 | GET, PATCH | `/api/admin/schools/[id]/compute` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/compute/route.ts) | [school-compute-service](web/src/lib/server/school-compute-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / schools / 单项 / compute：查询、更新 |
 | POST | `/api/admin/schools/[id]/compute/credit` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/compute/credit/route.ts) | [school-compute-service](web/src/lib/server/school-compute-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / schools / 单项 / compute / credit：提交/执行 |
 | GET | `/api/admin/schools/[id]/compute/ledger` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/compute/ledger/route.ts) | [school-compute-service](web/src/lib/server/school-compute-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / schools / 单项 / compute / ledger：查询 |
-| GET | `/api/admin/schools/[id]/members` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/members/route.ts) | [admin-school-member-points-service](web/src/lib/server/admin-school-member-points-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-domain](web/src/lib/school-domain.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / schools / 单项 / members：查询 |
+| GET, POST | `/api/admin/schools/[id]/members` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/members/route.ts) | [admin-school-member-points-service](web/src/lib/server/admin-school-member-points-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-domain](web/src/lib/school-domain.ts) | PostgreSQL、管理配置、审计日志 | 按学校分页查询成员；批量调整所选成员个人永久积分并记录流水 |
 | POST | `/api/admin/schools/[id]/members/[membershipId]/points-adjustments` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/members/[membershipId]/points-adjustments/route.ts) | [admin-school-member-points-service](web/src/lib/server/admin-school-member-points-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-domain](web/src/lib/school-domain.ts) | PostgreSQL、积分/商业事务 | 管理后台 / schools / 单项 / members / [membershipId] / points-adjustments：提交/执行 |
+| GET, POST | `/api/admin/schools/[id]/points-batches` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-points-batch](web/src/lib/school-points-batch.ts) | PostgreSQL、积分/商业事务 | 产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次 |
+| GET, POST | `/api/admin/schools/[id]/points-batches/[batchId]` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/[batchId]/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、积分/商业事务 | 产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水 |
+| GET | `/api/admin/schools/[id]/points-batches/[batchId]/events` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/[batchId]/events/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-points-batch](web/src/lib/school-points-batch.ts) | PostgreSQL、积分/商业事务 | 按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限 |
 | GET, PATCH | `/api/admin/settings` | 管理员 | [route.ts](web/src/app/api/admin/settings/route.ts) | [binding-verification-store](web/src/lib/server/binding-verification-store.ts)<br>[admin-channel-config](web/src/lib/server/admin-channel-config.ts)<br>[binding-verification-policy](web/src/lib/server/binding-verification-policy.ts) | PostgreSQL、加密渠道配置、模型上游 | 管理后台 / 系统设置：查询、更新 |
 | POST | `/api/admin/settings/channels/[id]/api-key` | 管理员 | [route.ts](web/src/app/api/admin/settings/channels/[id]/api-key/route.ts) | [admin-channel-config](web/src/lib/server/admin-channel-config.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、加密渠道配置、模型上游 | 管理后台 / 系统设置 / 模型渠道 / 单项 / API Key：提交/执行 |
 | GET | `/api/admin/settings/events` | 管理员 | [route.ts](web/src/app/api/admin/settings/events/route.ts) | [settings-events](web/src/lib/server/settings-events.ts) | PostgreSQL、加密渠道配置、模型上游 | 管理后台 / 系统设置 / 事件：查询 |
@@ -161,14 +164,15 @@
 | DELETE, PATCH | `/api/admin/users/[id]` | 管理员 | [route.ts](web/src/app/api/admin/users/[id]/route.ts) | [admin-user-deletion-service](web/src/lib/server/admin-user-deletion-service.ts)<br>[school-access-service](web/src/lib/server/school-access-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / 用户 / 单项：更新、删除 |
 | GET | `/api/admin/work-cases` | 管理员 | [route.ts](web/src/app/api/admin/work-cases/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / 作品治理案件：查询 |
 | POST | `/api/admin/work-cases/[id]/resolve` | 管理员 | [route.ts](web/src/app/api/admin/work-cases/[id]/resolve/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / 作品治理案件 / 单项 / 处理：提交/执行 |
-| GET, POST | `/api/admin/works` | 管理员 | [route.ts](web/src/app/api/admin/works/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品：查询、提交/执行 |
-| DELETE, PATCH | `/api/admin/works/[id]` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项：更新、删除 |
+| GET, POST | `/api/admin/works` | 管理员 | [route.ts](web/src/app/api/admin/works/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 按来源、置顶与展示调整状态组合查询作品并分页；创建官方或模拟用户草稿，批量导入按行携带展示身份、作者名及幂等标识 |
+| DELETE, GET, PATCH | `/api/admin/works/[id]` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 读取官方作品当前版本、封面和有序媒体；更新官方草稿、展示身份及模拟用户昵称，或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间 |
 | POST | `/api/admin/works/[id]/feature` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/feature/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / 精选：提交/执行 |
-| POST | `/api/admin/works/[id]/publish` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/publish/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / publish：提交/执行 |
+| PATCH | `/api/admin/works/[id]/presentation` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/presentation/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 置顶或取消置顶；设置或恢复观看与点赞展示数，并记录调整原因及前后数值 |
+| POST | `/api/admin/works/[id]/publish` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/publish/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 发布官方作品的当前版本；分批发布额外验证预览时的版本更新时间 |
 | PATCH | `/api/admin/works/[id]/pull-film` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/pull-film/route.ts) | [public-work-process-service](web/src/lib/server/public-work-process-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / pull-film：更新 |
 | POST | `/api/admin/works/[id]/relist` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/relist/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / 重新上架：提交/执行 |
 | POST | `/api/admin/works/[id]/review` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/review/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / 审核：提交/执行 |
-| POST | `/api/admin/works/[id]/take-down` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/take-down/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 单项 / 下架：提交/执行 |
+| POST | `/api/admin/works/[id]/take-down` | 管理员 | [route.ts](web/src/app/api/admin/works/[id]/take-down/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 下架当前线上版本并审计；批量操作校验确认时的线上版本 ID |
 | DELETE, GET, POST | `/api/admin/works/media` | 管理员 | [route.ts](web/src/app/api/admin/works/media/route.ts) | [official-work-media-service](web/src/lib/server/official-work-media-service.ts) | PostgreSQL、作品与社区数据 | 管理后台 / 作品 / 媒体：查询、删除、提交/执行 |
 
 ### `agent`（9）
@@ -431,7 +435,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/login-page-media/[fileName]` | 公开 | [route.ts](web/src/app/api/login-page-media/[fileName]/route.ts) | [local-media-response](web/src/lib/server/local-media-response.ts)<br>[login-page-media](web/src/lib/server/login-page-media.ts) | PostgreSQL | login-page-media / [fileName]：查询 |
 
-### `maintenance`（7）
+### `maintenance`（8）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -442,6 +446,7 @@
 | POST | `/api/maintenance/generation-tasks/heartbeat` | Worker | [route.ts](web/src/app/api/maintenance/generation-tasks/heartbeat/route.ts) | [generation-worker-heartbeat](web/src/lib/server/generation-worker-heartbeat.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | Worker Token、PostgreSQL、模型上游 | 后台维护 / 生成任务 / 心跳：提交/执行 |
 | POST | `/api/maintenance/generation-tasks/run` | Worker | [route.ts](web/src/app/api/maintenance/generation-tasks/run/route.ts) | [generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts)<br>[media-task-diagnostic-store](web/src/lib/server/media-task-diagnostic-store.ts)<br>[generation-task-needs-review-sweep](web/src/lib/server/generation-task-needs-review-sweep.ts) | Worker Token、PostgreSQL、模型上游 | 后台维护 / 生成任务 / 执行：提交/执行 |
 | POST | `/api/maintenance/referrals/settle` | 维护 | [route.ts](web/src/app/api/maintenance/referrals/settle/route.ts) | [referral-service](web/src/lib/server/referral-service.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | 维护 Token、PostgreSQL | 后台维护 / 邀请返利 / 结算：提交/执行 |
+| POST | `/api/maintenance/school-points-batches/run` | Worker | [route.ts](web/src/app/api/maintenance/school-points-batches/run/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | Worker Token、PostgreSQL、个人积分流水 | 执行已确认的学校积分批次，逐账号提交并恢复待处理明细 |
 
 ### `media-assets`（1）
 

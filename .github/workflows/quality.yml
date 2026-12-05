@@ -78,6 +78,7 @@ jobs:
           src/lib/server/points-wallet-idempotency.postgres.test.ts
           src/lib/server/database/work-community-postgres.test.ts
           src/lib/server/database/school-domain-schema.postgres.test.ts
+          src/lib/server/school-points-batch-service.postgres.test.ts
         env:
           VOZEB_PRO_DATABASE_PROVIDER: postgres
           DATABASE_URL: postgres://vozeb:vozeb-e2e-password@127.0.0.1:5432/vozeb_pro_e2e
@@ -85,6 +86,7 @@ jobs:
           VOZEB_PRO_RUN_POSTGRES_INTEGRATION: "1"
           VOZEB_RUN_POSTGRES_LEGACY_UPGRADE: "1"
           RUN_WORK_COMMUNITY_POSTGRES_INTEGRATION: "1"
+          RUN_SCHOOL_POINTS_BATCH_POSTGRES: "1"
       - name: Upload browser artifacts
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

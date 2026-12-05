@@ -272,6 +272,7 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]/events") { return "按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
     if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，逐账号提交并恢复待处理明细" }
