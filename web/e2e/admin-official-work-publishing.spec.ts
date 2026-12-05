@@ -314,6 +314,10 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
 
 test("模拟用户自填昵称按发布版本生效且公开页面无身份标签", async ({ page, request }) => {
     const title = `身份测试-${randomUUID().slice(0, 8)}`;
+    const community = `/community?keyword=${encodeURIComponent(title)}`;
+    const empty = await request.get(community);
+    expect(empty.ok()).toBe(true);
+    expect(await empty.text()).not.toContain(`aria-label="查看作品：${title}"`);
     const api = "/api/admin/works";
     const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#768eb4" } })
         .png()
@@ -328,6 +332,9 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     } = await created.json();
     const first = await request.post(`${api}/${work.id}/publish`, { data: { versionId: work.currentVersion.id } });
     expect(first.ok(), await first.text()).toBe(true);
+    const serverRendered = await request.get(community);
+    expect(serverRendered.ok()).toBe(true);
+    expect(await serverRendered.text()).toContain(`aria-label="查看作品：${title}"`);
     const gallery = `/gallery?keyword=${encodeURIComponent(title)}`;
     const openWork = page.getByRole("button", { name: `查看作品：${title}`, exact: true });
     const card = page.locator("article").filter({ has: openWork });

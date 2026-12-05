@@ -16,7 +16,8 @@ test("编辑公共提示词并下架后重新上架", async ({ page, request, br
         const getPublic = async (random = false) => await (await noSession.request.get(`/api/prompts?category=${encodeURIComponent(key)}${random ? "&random=1" : ""}`)).json();
         expect((await getPublic()).items).toEqual([expect.objectContaining({ id: prompt.id, title: key })]);
         await page.goto("/admin?section=prompts");
-        const search = page.getByPlaceholder("搜索标题、分类、标签或提示词内容");
+        await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+        const search = page.getByRole("textbox", { name: "搜索标题、分类、标签或提示词内容", exact: true });
         await search.fill(key);
         await page.getByRole("button", { name: `编辑提示词 ${key}`, exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "编辑公共提示词" });
@@ -36,6 +37,7 @@ test("编辑公共提示词并下架后重新上架", async ({ page, request, br
         expect(await getPublic(true)).toMatchObject({ items: [], total: 0, tags: [] });
         expect((await getPublic()).categories).not.toContain(key);
         await page.reload();
+        await expect(page.locator("[data-hydrated='true']")).toBeVisible();
         await search.fill(key);
         await expect(page.getByText("已下架", { exact: true }).filter({ visible: true })).toBeVisible();
         await page.getByRole("button", { name: `上架提示词 ${editedTitle}`, exact: true }).click();
