@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/gamma-ui/gamma-ant-modal";
 import { Popconfirm } from "@/components/gamma-ui/gamma-ant-overlay";
 import { Button, Checkbox, Tag } from "@/components/gamma-ui/gamma-ant";
 import { AudioLines, Eye, Film, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
@@ -412,7 +413,7 @@ function GenerationLogResultSection({ log }: { log: StoredGenerationLog }) {
                                     ) : asset.type === "audio" ? (
                                         <audio className="w-full" src={assetUrl} controls preload="metadata" />
                                     ) : (
-                                        <GenerationLogImagePreview key={assetUrl} src={imagePreviewUrl(assetUrl, 960)} />
+                                        <GenerationLogImagePreview key={assetUrl} src={imagePreviewUrl(assetUrl, 960)} originalSrc={assetUrl} previewLabel={`预览图片 ${index + 1}`} />
                                     )}
                                 </div>
                             </div>
@@ -428,8 +429,9 @@ function GenerationLogResultSection({ log }: { log: StoredGenerationLog }) {
     );
 }
 
-function GenerationLogImagePreview({ src, compact = false }: { src: string; compact?: boolean }) {
+function GenerationLogImagePreview({ src, compact = false, originalSrc, previewLabel }: { src: string; compact?: boolean; originalSrc?: string; previewLabel?: string }) {
     const [failed, setFailed] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
     const unavailable = "图片暂不可预览";
     if (failed) {
         return compact ? (
@@ -441,7 +443,20 @@ function GenerationLogImagePreview({ src, compact = false }: { src: string; comp
         );
     }
     const className = compact ? "size-12 rounded-lg border border-[var(--gm-border)] bg-[var(--gm-wash-strong)] object-cover" : "h-full w-full object-contain";
-    return <img className={className} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+    const thumbnail = <img className={className} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+    if (!originalSrc || !previewLabel) return thumbnail;
+    return (
+        <>
+            <button type="button" aria-label={previewLabel} title="点击查看大图" className="h-full w-full cursor-zoom-in rounded focus-visible:outline-2" onClick={() => setPreviewOpen(true)}>
+                {thumbnail}
+            </button>
+            {previewOpen ? (
+                <Modal title={previewLabel} open footer={null} width={1000} onCancel={() => setPreviewOpen(false)}>
+                    <img className="mx-auto block max-h-[70dvh] max-w-full object-contain" src={originalSrc} alt={previewLabel} referrerPolicy="no-referrer" />
+                </Modal>
+            ) : null}
+        </>
+    );
 }
 
 function registeredGenerationLogImageUrl(value?: string) {
