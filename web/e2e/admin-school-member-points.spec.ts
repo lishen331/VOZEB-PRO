@@ -3,7 +3,7 @@ import { Client } from "pg";
 
 import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Page } from "@playwright/test";
 
-import type { AdminSchoolMemberPoints, AdminSchoolMemberPointsAdjustmentResult, CreateSchoolInput, PageResult, SchoolDetail, SchoolMember } from "../src/lib/school-domain";
+import type { AdminSchoolMemberBatchPointsAdjustmentInput, AdminSchoolMemberPoints, AdminSchoolMemberPointsAdjustmentResult, CreateSchoolInput, PageResult, SchoolDetail, SchoolMember } from "../src/lib/school-domain";
 import { expectDialogWithinViewport, expectNoHorizontalOverflow, expectVisibleControlsWithinViewport } from "./responsive-helpers";
 import { createAuthenticatedE2EContext, e2eProjectContextOptions } from "./support";
 import { adminMenuPermission } from "../src/components/admin/admin-sections";
@@ -88,6 +88,197 @@ test("平台管理员按学校管理成员个人永久积分", async ({ browser,
         for (const theme of ["light", "dark"] as const) browserBalance = await verifyAdminUi(page, names.schoolA, disabledResult.member.accountId, browserBalance, theme, testInfo.project.name);
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
+    }
+});
+
+test("既有批量调整 API 保持整批一致", async ({ browser, page }, testInfo) => {
+    const suffix = randomUUID().slice(0, 8);
+    const request = page.request;
+    const schoolName = `批量调账学校 ${suffix}`;
+    const school = await createSchool(request, schoolName, `batch_mgr_${suffix}`);
+    const otherSchool = await createSchool(request, `其他学校 ${suffix}`, `other_mgr_${suffix}`);
+    const manager = await createAuthenticatedE2EContext(browser, BASE_URL, { username: `batch_mgr_${suffix}`, password: PASSWORD }, e2eProjectContextOptions(testInfo.project.name));
+    const studentPrefix = `batch_std_${suffix}`;
+    let members: SchoolMember[];
+    try {
+        members = await apiData<SchoolMember[]>(
+            await manager.request.post("/api/school/members", {
+                data: { rows: ["a", "b"].map((label) => ({ username: `${studentPrefix}_${label}`, password: PASSWORD, role: "student" })) },
+            }),
+        );
+        await expectStatus(
+            manager.request.post(`/api/admin/schools/${school.id}/members`, {
+                data: { membershipIds: members.map(({ id }) => id), operation: "credit", amount: 1, reason: "越权", idempotencyKey: randomUUID() },
+            }),
+            403,
+        );
+    } finally {
+        await manager.close();
+    }
+    const baseline = await Promise.all(members.map(({ id }) => findMember(request, school.id, id)));
+    const endpoint = `/api/admin/schools/${school.id}/members`;
+    const memberIds = members.map(({ id }) => id);
+    const outsider = (await apiData<PageResult<AdminSchoolMemberPoints>>(await request.get(`/api/admin/schools/${otherSchool.id}/members`))).items[0];
+    const amount = 2.25;
+
+    const input: AdminSchoolMemberBatchPointsAdjustmentInput = { membershipIds: memberIds, operation: "credit", amount, reason: "批量测试奖励", idempotencyKey: randomUUID() };
+    const credited = await apiData<{ items: AdminSchoolMemberPointsAdjustmentResult[] }>(await request.post(endpoint, { data: input }));
+    const assertBalances = async (delta: number) => {
+        for (const previous of baseline) {
+            const member = await findMember(request, school.id, previous.id);
+            expect(member.permanentPoints).toBe(previous.permanentPoints + delta);
+            expect(member.dailyPoints).toBe(previous.dailyPoints);
+        }
+    };
+    await assertBalances(amount);
+
+    const replay = await apiData<{ items: AdminSchoolMemberPointsAdjustmentResult[] }>(await request.post(endpoint, { data: { ...input, membershipIds: [memberIds[1], memberIds[0], memberIds[1]] } }));
+    expect(replay.items.map(({ adjustment }) => adjustment.recordId)).toEqual(credited.items.map(({ adjustment }) => adjustment.recordId));
+    await expectStatus(request.post(endpoint, { data: { ...input, membershipIds: [memberIds[0]] } }), 409);
+    await expectStatus(request.post(endpoint, { data: { ...input, membershipIds: [memberIds[0], outsider.id], idempotencyKey: randomUUID() } }), 404);
+    await assertBalances(amount);
+
+    const [first, second] = [...baseline].sort((left, right) => left.userId.localeCompare(right.userId));
+    const firstExtra = Math.max(1, second.permanentPoints - first.permanentPoints + 1);
+    await adjust(request, school.id, first.id, { operation: "credit", amount: firstExtra, reason: "准备部分余额不足场景", idempotencyKey: randomUUID() });
+    await expectStatus(request.post(endpoint, { data: { ...input, operation: "debit", amount: second.permanentPoints + amount + 0.01, idempotencyKey: randomUUID() } }), 409);
+    expect((await findMember(request, school.id, first.id)).permanentPoints).toBe(first.permanentPoints + amount + firstExtra);
+    expect((await findMember(request, school.id, second.id)).permanentPoints).toBe(second.permanentPoints + amount);
+    await apiData(await request.post(endpoint, { data: { ...input, operation: "debit", amount: 0.25, idempotencyKey: randomUUID() } }));
+    expect((await findMember(request, school.id, first.id)).permanentPoints).toBe(first.permanentPoints + 2 + firstExtra);
+    expect((await findMember(request, school.id, second.id)).permanentPoints).toBe(second.permanentPoints + 2);
+});
+
+test("按范围预览、执行并查询学校积分批次", async ({ browser, page }, testInfo) => {
+    const request = page.request;
+    test.skip(!process.env.VOZEB_PRO_E2E_DATABASE_URL, "按范围调账使用 PostgreSQL");
+    const suffix = randomUUID().slice(0, 8);
+    const username = `bp_manager_${suffix}`;
+    const school = await createSchool(request, `范围积分学校 ${suffix}`, username);
+    const manager = await createAuthenticatedE2EContext(browser, BASE_URL, { username, password: PASSWORD }, e2eProjectContextOptions(testInfo.project.name));
+    try {
+        const students = await apiData<SchoolMember[]>(
+            await manager.request.post("/api/school/members", {
+                data: {
+                    rows: [
+                        { username: `funded_${suffix}`, displayName: "可扣减学生", password: PASSWORD, role: "student" },
+                        { username: `poor_${suffix}`, displayName: "余额不足学生", password: PASSWORD, role: "student" },
+                    ],
+                },
+            }),
+        );
+        const funded = students.find((student) => student.username.startsWith("funded_"))!;
+        const poor = students.find((student) => student.username.startsWith("poor_"))!;
+        for (const [student, balance] of [
+            [funded, 10],
+            [poor, 1],
+        ] as const) {
+            const current = (await findMember(request, school.id, student.id)).permanentPoints;
+            if (current !== balance) await adjust(request, school.id, student.id, { operation: current > balance ? "debit" : "credit", amount: Math.abs(current - balance), reason: "验收准备", idempotencyKey: randomUUID() });
+        }
+        const endpoint = `/api/admin/schools/${school.id}/points-batches`;
+        await expectStatus(manager.request.get(endpoint), 403);
+        await page.goto("/admin?section=schools");
+        await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+        await page.getByPlaceholder("搜索学校名称").filter({ visible: true }).fill(school.name);
+        await page.locator("tbody tr, [data-school-card]").filter({ hasText: school.name }).getByRole("button", { name: "成员", exact: true }).filter({ visible: true }).click();
+        const batchButton = page.getByRole("button", { name: /^批量调整积分(?:\s*（\d+）)?$/ });
+        await expect(batchButton).toHaveCount(1);
+        await expect(batchButton).toBeEnabled();
+        await expect(page.getByRole("button", { name: "按范围调整积分", exact: true })).toHaveCount(0);
+        await batchButton.click();
+        const form = page.getByRole("dialog", { name: "批量调整个人永久积分" });
+        await expectDialogWithinViewport(form);
+        await form.getByRole("spinbutton").fill("2.25");
+        await form.getByRole("textbox", { name: "调整原因" }).fill("课时活动核对");
+        await expect(form.getByRole("button", { name: "预览调整" })).toBeDisabled();
+        await form.getByRole("combobox", { name: "账号范围" }).click();
+        for (const name of ["全校有效成员", "仅教师", "仅学生"]) await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
+        await page.getByRole("option", { name: "仅学生", exact: true }).click();
+        await expect(form.getByRole("button", { name: "预览调整" })).toBeEnabled();
+        await form.getByRole("button", { name: "关闭", exact: true }).last().click();
+
+        await page
+            .getByRole("combobox")
+            .filter({ hasText: /^学校角色$/ })
+            .click();
+        await page.getByRole("option", { name: "学生", exact: true }).click();
+        await expect(page.getByText(/bp_manager_/).filter({ visible: true })).toHaveCount(0);
+        await page.getByRole("checkbox", { name: "全选本页" }).check();
+        await expect(batchButton).toHaveText(/^批量调整积分\s*（2）$/);
+        await batchButton.click();
+        await expect(form.getByRole("combobox", { name: "账号范围" })).toHaveText("已勾选成员");
+        await form.getByRole("combobox", { name: "调整方向" }).click();
+        await page.getByRole("option", { name: "扣减", exact: true }).click();
+        await form.getByRole("spinbutton").fill("2.25");
+        await form.getByRole("textbox", { name: "调整原因" }).fill("课时活动核对");
+        const posted = page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.request().method() === "POST");
+        await form.getByRole("button", { name: "预览调整" }).click();
+        const response = await posted;
+        expect(response.request().postDataJSON()).toMatchObject({ scope: "selected", membershipIds: expect.arrayContaining([funded.id, poor.id]) });
+        expect(response.request().postDataJSON().membershipIds).toHaveLength(2);
+        const previewData = await apiData<{ id: string }>(response);
+        const preview = page.getByRole("dialog", { name: "预览积分调整" });
+        await expect(preview.getByRole("group", { name: "批次汇总" })).toContainText("预计可调整 2 人 · 预计失败 0 人 · 预计变更 -3.25 积分");
+        const fundedAccount = await findMember(request, school.id, funded.id);
+        expect(fundedAccount.permanentPoints).toBe(10);
+        const eventsPath = `${endpoint}/${previewData.id}/events`;
+        await expectStatus(manager.request.get(eventsPath), 403);
+        await expectStatus(request.get(eventsPath), 409);
+        const lockedAccount = new Client({ connectionString: process.env.VOZEB_PRO_E2E_DATABASE_URL });
+        await lockedAccount.connect();
+        try {
+            await lockedAccount.query("BEGIN");
+            const locked = await lockedAccount.query("SELECT id FROM vozeb_pro_users WHERE id = $1 FOR UPDATE", [fundedAccount.userId]);
+            expect(locked.rowCount).toBe(1);
+            const listening = page.waitForResponse((event) => new URL(event.url()).pathname === eventsPath && event.ok());
+            const confirm = preview.getByRole("button", { name: "确认执行" });
+            await confirm.click();
+            await listening;
+            await expect(confirm).toHaveAttribute("aria-busy", "true");
+            await expect(page.getByRole("dialog", { name: "积分批次结果" })).toHaveCount(0);
+            await expect(preview.getByText(/处理中|待处理/)).toHaveCount(0);
+            if (testInfo.project.name === "chromium") {
+                await preview.getByRole("button", { name: "关闭", exact: true }).last().click();
+                await page.getByRole("button", { name: "积分批次记录" }).click();
+                const runningHistory = page.getByRole("dialog", { name: "积分批次记录" });
+                await runningHistory.getByRole("textbox", { name: "批次号" }).fill(previewData.id);
+                await runningHistory.getByRole("button", { name: "查询" }).click();
+                const reconnecting = page.waitForResponse((event) => new URL(event.url()).pathname === eventsPath && event.ok());
+                await runningHistory.getByRole("button", { name: "查看明细" }).click();
+                await reconnecting;
+                await expect(page.getByRole("dialog", { name: "积分批次结果" })).toHaveCount(0);
+            }
+        } finally {
+            await lockedAccount.end();
+        }
+        const result = page.getByRole("dialog", { name: "积分批次结果" });
+        await expect(result).toBeVisible({ timeout: 30_000 });
+        await expect(result.getByRole("status")).toContainText("成功 2 · 失败 0 · 实际变更 -3.25 积分");
+        await expect(result.getByText(/处理中|待处理/)).toHaveCount(0);
+        await expect(result.getByText("变更前 10 · 变更后 7.75")).toBeVisible();
+        await expect(result.getByText("变更前 1 · 变更后 0")).toBeVisible();
+        await result.getByRole("checkbox", { name: "仅看失败账号" }).check();
+        await expect(result.getByText("暂无匹配明细")).toBeVisible();
+        await expect(result.getByRole("article")).toHaveCount(0);
+        await expectDialogWithinViewport(result);
+        const detailSummary = await result.getByRole("group", { name: "批次汇总" }).locator("p").allTextContents();
+        await result.getByRole("button", { name: "关闭", exact: true }).last().click();
+        await page.getByRole("button", { name: "积分批次记录" }).click();
+        const history = page.getByRole("dialog", { name: "积分批次记录" });
+        await history.getByRole("textbox", { name: "批次号" }).fill(previewData.id);
+        await history.getByRole("button", { name: "查询" }).click();
+        const historySummary = history.getByRole("group", { name: "批次汇总" });
+        await expect(historySummary.locator("p")).toHaveText(detailSummary.map((line) => line.trim()));
+        await expectDialogWithinViewport(history);
+        await history.getByRole("button", { name: "查看明细" }).click();
+        await expect(result.getByText("变更前 10 · 变更后 7.75")).toBeVisible();
+        await expect(result.getByText("变更前 1 · 变更后 0")).toBeVisible();
+        await expect(result.getByText(/流水号/)).toHaveCount(2);
+        await expect(result.getByRole("status")).toContainText("已完成");
+        await expectNoHorizontalOverflow(page, `${testInfo.project.name} school points batch`);
+    } finally {
+        await manager.close();
     }
 });
 
