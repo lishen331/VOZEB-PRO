@@ -1,3 +1,4 @@
+import type { WorkPresentationIdentity } from "@/lib/work-presentation-identity";
 import type { RegistrationPolicyConsent } from "@/lib/registration-consent";
 import type { AdminPermission } from "@/lib/admin-permissions";
 import type { IpAssetKind, IpAuthorizationMode, IpItemCategory, IpStatus, IpUsageAction, IpVisibility } from "@/lib/ip-library-domain";
@@ -855,6 +856,9 @@ export type PublishedWorkRecord = {
     isFeatured: boolean;
     featuredAt?: string;
     featuredByUserId?: string;
+    pinnedAt?: string;
+    displayViewOffset?: number;
+    displayLikeOffset?: number;
     viewCount: number;
     likeCount: number;
     lastViewedAt?: string;
@@ -880,6 +884,7 @@ export type PublishedWorkVersionRecord = {
     visibility: PublishedWorkVisibility;
     authorDisplay: PublishedWorkAuthorDisplay;
     authorName?: string;
+    presentationIdentity?: WorkPresentationIdentity;
     moderationStatus: PublishedWorkModerationStatus;
     rejectionReason?: string;
     submittedAt?: string;
@@ -979,6 +984,9 @@ export type PublishedGalleryItemRecord = {
     hasProcess: boolean;
     processVersionId?: string;
     featuredAt?: string;
+    pinnedAt?: string;
+    displayViewOffset?: number;
+    displayLikeOffset?: number;
     publishedAt: string;
     title: string;
     description: string;
@@ -987,6 +995,7 @@ export type PublishedGalleryItemRecord = {
     tags: string[];
     authorDisplay: PublishedWorkAuthorDisplay;
     authorName?: string;
+    presentationIdentity?: WorkPresentationIdentity;
     authorUsername?: string;
     authorAvatarStorageKey?: string;
     authorAvatarUpdatedAt?: string;
