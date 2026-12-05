@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 
 import { resolveGenerationWorkerOrigin } from "./generation-runtime.mjs";
-import { nextGenerationWorkerPollPolicy } from "./generation-worker-policy.mjs";
+import { nextGenerationWorkerPollPolicy, schoolPointsWorkerDelayMs } from "./generation-worker-policy.mjs";
 
 const token = process.env.VOZEB_PRO_WORKER_TOKEN?.trim() || "";
 const origin = resolveGenerationWorkerOrigin();
@@ -12,6 +12,7 @@ const lanes = boundedNumber(process.env.VOZEB_PRO_GENERATION_WORKER_LANES, 2, 1,
 const heartbeatIntervalMs = boundedNumber(process.env.VOZEB_PRO_GENERATION_WORKER_HEARTBEAT_MS, 15_000, 5_000, 60_000);
 let stopping = false;
 let heartbeatPending = false;
+const schoolPointsShutdown = new AbortController();
 
 if (token.length < 32) throw new Error("VOZEB_PRO_WORKER_TOKEN must contain at least 32 characters");
 
@@ -21,7 +22,7 @@ process.once("SIGINT", stop);
 console.log(`Generation worker started: ${workerId}`);
 void sendHeartbeat();
 const heartbeatTimer = setInterval(() => void sendHeartbeat(), heartbeatIntervalMs);
-await Promise.all([...Array.from({ length: lanes }, (_, index) => runLane(index + 1)), runRefundLane()]);
+await Promise.all([...Array.from({ length: lanes }, (_, index) => runLane(index + 1)), runMaintenanceLane("billing-refunds"), runMaintenanceLane("school-points-batches")]);
 clearInterval(heartbeatTimer);
 console.log("Generation worker stopped");
 
@@ -79,25 +80,29 @@ async function sendHeartbeat() {
     }
 }
 
-async function runRefundLane() {
-    const refundWorkerId = `${workerId}:billing-refunds`;
+async function runMaintenanceLane(task) {
+    const schoolPoints = task === "school-points-batches";
+    const endpoint = `${origin}/api/maintenance/${task}/run${schoolPoints ? "?wait=1" : ""}`;
+    const maintenanceWorkerId = `${workerId}:${task}`;
     let consecutiveErrors = 0;
     while (!stopping) {
         try {
-            const response = await fetch(`${origin}/api/maintenance/billing-refunds/run`, {
+            const requestTimeout = AbortSignal.timeout(2 * 60_000);
+            const response = await fetch(endpoint, {
                 method: "POST",
-                headers: { authorization: `Bearer ${token}`, "x-vozeb-pro-worker-id": refundWorkerId },
-                signal: AbortSignal.timeout(2 * 60_000),
+                headers: { authorization: `Bearer ${token}`, "x-vozeb-pro-worker-id": maintenanceWorkerId },
+                signal: schoolPoints ? AbortSignal.any([requestTimeout, schoolPointsShutdown.signal]) : requestTimeout,
             });
             const payload = await response.json().catch(() => null);
-            if (!response.ok) throw new Error(payload?.msg || `Refund worker endpoint returned HTTP ${response.status}`);
+            if (!response.ok) throw new Error(payload?.msg || `Maintenance worker endpoint returned HTTP ${response.status}`);
             consecutiveErrors = 0;
-            await delay(Number(payload?.data?.claimed || 0) > 0 ? 1_000 : 10_000);
+            const nextDelay = schoolPoints ? schoolPointsWorkerDelayMs(payload?.data ?? {}) : Number(payload?.data?.claimed || 0) > 0 ? 1_000 : 10_000;
+            if (nextDelay) await delay(nextDelay);
         } catch (error) {
             if (stopping) break;
             consecutiveErrors += 1;
             const retryMs = Math.min(60_000, 2_000 * 2 ** Math.min(consecutiveErrors - 1, 5));
-            console.error("Billing refund worker failed", error instanceof Error ? error.message : error, `retrying in ${retryMs}ms`);
+            console.error(`${task} worker failed`, error instanceof Error ? error.message : error, `retrying in ${retryMs}ms`);
             await delay(retryMs);
         }
     }
@@ -115,4 +120,5 @@ function delay(ms) {
 
 function stop() {
     stopping = true;
+    schoolPointsShutdown.abort();
 }

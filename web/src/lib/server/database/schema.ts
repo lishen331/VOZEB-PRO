@@ -1075,6 +1075,8 @@ CREATE TABLE IF NOT EXISTS prompts (
     CONSTRAINT prompts_scope CHECK (scope IN ('library', 'user'))
 );
 
+ALTER TABLE prompts ADD COLUMN IF NOT EXISTS published boolean NOT NULL DEFAULT true;
+
 CREATE INDEX IF NOT EXISTS prompts_scope_updated_idx ON prompts (scope, updated_at DESC);
 CREATE INDEX IF NOT EXISTS prompts_owner_updated_idx ON prompts (owner_user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS prompts_tags_gin_idx ON prompts USING gin (tags);

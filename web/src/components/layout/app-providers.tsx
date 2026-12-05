@@ -23,20 +23,31 @@ import { useThemeStore } from "@/stores/use-theme-store";
 // import app code.
 const CANVAS_EDITOR_ROUTE = /^\/(?:canvas|drama-canvas)\/[^/]+/;
 
-const queryClient = new QueryClient({
-    defaultOptions: {
-        queries: {
-            staleTime: 5 * 60_000,
-            gcTime: 15 * 60_000,
-            retry: false,
-            refetchOnWindowFocus: false,
+function createQueryClient() {
+    return new QueryClient({
+        defaultOptions: {
+            queries: {
+                staleTime: 5 * 60_000,
+                gcTime: 15 * 60_000,
+                retry: false,
+                refetchOnWindowFocus: false,
+            },
         },
-    },
-});
+    });
+}
+
+let browserQueryClient: QueryClient | undefined;
+
+function getQueryClient() {
+    // Never share cached server-rendered query data between requests.
+    if (typeof window === "undefined") return createQueryClient();
+    return (browserQueryClient ??= createQueryClient());
+}
 
 dayjs.locale("zh-cn");
 
 export function AppProviders({ children }: { children: ReactNode }) {
+    const queryClient = getQueryClient();
     const pathname = usePathname();
     const isCanvasEditorRoute = CANVAS_EDITOR_ROUTE.test(pathname || "");
     const globalTheme = useThemeStore((state) => state.theme);

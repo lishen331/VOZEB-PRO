@@ -199,7 +199,7 @@ function Read-RouteSource($route) {
 
 function Get-Access($route, [string]$source) {
     if ($route.domain -eq "admin") { return "管理员" }
-    if ($route.path -in @("/api/maintenance/billing-refunds/run", "/api/maintenance/generation-tasks/heartbeat", "/api/maintenance/generation-tasks/run")) { return "Worker" }
+    if ($route.path -in @("/api/maintenance/billing-refunds/run", "/api/maintenance/school-points-batches/run", "/api/maintenance/generation-tasks/heartbeat", "/api/maintenance/generation-tasks/run")) { return "Worker" }
     if ($route.domain -eq "maintenance") { return "维护" }
     if ($route.path -in @("/api/billing/webhooks/[provider]", "/api/generation-webhooks/[channelId]")) { return "Webhook" }
     if ($route.path -eq "/api/install/initialize") { return "混合" }
@@ -250,6 +250,7 @@ function Get-Boundary($route) {
     if ($path -like "/api/install/*") { return "PostgreSQL、安装令牌、加密配置" }
     if ($path -like "*/webhooks/*" -or $path -like "/api/generation-webhooks/*") { return "外部回调、签名校验、PostgreSQL 幂等记录" }
     if ($path -like "/api/maintenance/generation-tasks/*") { return "Worker Token、PostgreSQL、模型上游" }
+    if ($path -eq "/api/maintenance/school-points-batches/run") { return "Worker Token、PostgreSQL、个人积分流水" }
     if ($path -like "/api/maintenance/billing-refunds/*") { return "Worker Token、PostgreSQL、支付退款" }
     if ($path -like "/api/maintenance/*") { return "维护 Token、PostgreSQL" }
     if ($path -match "object-storage|generation-assets|generation-log-assets|reference-assets|media-assets|media-proxy|prompt-images|/avatar$|/media/") { return "PostgreSQL、本地媒体、S3 兼容存储" }
@@ -271,6 +272,16 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]/events") { return "按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
+    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，逐账号提交并恢复待处理明细" }
+    if ($route.path -eq "/api/admin/schools/[id]/members") { return "按学校分页查询成员；批量调整所选成员个人永久积分并记录流水" }
+    if ($route.path -eq "/api/admin/works") { return "按来源、置顶与展示调整状态组合查询作品并分页；创建官方或模拟用户草稿，批量导入按行携带展示身份、作者名及幂等标识" }
+    if ($route.path -eq "/api/admin/works/[id]") { return "读取官方作品当前版本、封面和有序媒体；更新官方草稿、展示身份及模拟用户昵称，或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间" }
+    if ($route.path -eq "/api/admin/works/[id]/take-down") { return "下架当前线上版本并审计；批量操作校验确认时的线上版本 ID" }
+    if ($route.path -eq "/api/admin/works/[id]/presentation") { return "置顶或取消置顶；设置或恢复观看与点赞展示数，并记录调整原因及前后数值" }
+    if ($route.path -eq "/api/admin/works/[id]/publish") { return "发布官方作品的当前版本；分批发布额外验证预览时的版本更新时间" }
     if ($route.path -eq "/api/video-tasks") { return "已停用旧视频任务入口：固定返回 410" }
     if ($route.path -eq "/api/install/initialize") { return "使用一次性安装令牌初始化 PostgreSQL 表结构" }
     $segments = @($route.path.Substring(5).Split("/"))

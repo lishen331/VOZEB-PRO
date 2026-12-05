@@ -1,5 +1,8 @@
 "use client";
 
+import { PromptDetails } from "@/app/admin/prompts/components/prompt-details";
+import { PromptRowActions } from "@/app/admin/prompts/components/prompt-row-actions";
+
 import { Panel, PanelHeader } from "@/components/admin/admin-panel";
 import { LabeledControl, SectionTitle } from "@/components/admin/admin-settings-controls";
 import { DatePicker } from "@/components/gamma-ui/gamma-ant-datepicker";
@@ -192,7 +195,11 @@ export function AdminPromptsSection({ controller }: { controller: AdminDashboard
         deletePrompt,
         bulkDeletePrompts,
         openPromptModal,
+        openPromptEditor,
+        changePromptPublication,
         promptColumns,
+        viewingPrompt,
+        setViewingPrompt,
     } = controller;
     if (activeSection !== "prompts") return null;
     return (
@@ -206,12 +213,13 @@ export function AdminPromptsSection({ controller }: { controller: AdminDashboard
                     </Button>
                 }
             />
+            {viewingPrompt ? <PromptDetails prompt={viewingPrompt} onClose={() => setViewingPrompt(null)} /> : null}
             <div className="space-y-6 p-4 sm:p-6">
                 <section className="admin-prompt-table rounded-xl">
                     <div className="admin-prompt-table-header flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
                         <div className="min-w-0">
                             <h3 className="text-base font-semibold text-[var(--gm-text)]">提示词列表</h3>
-                            <p className="mt-1 text-xs text-[var(--gm-text-3)]">已收录的公共提示词会同步展示到用户端提示词库。</p>
+                            <p className="mt-1 text-xs text-[var(--gm-text-3)]">已上架的提示词会展示在用户端提示词库。</p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                             <span className="rounded-md bg-[var(--gm-wash-strong)] px-2.5 py-1 text-xs font-medium text-[var(--gm-text-2)]">{promptListTotal ? `${promptListStart}-${promptListEnd} / ${promptListTotal} 条` : "0 条"}</span>
@@ -259,6 +267,9 @@ export function AdminPromptsSection({ controller }: { controller: AdminDashboard
                                             </div>
                                         </div>
                                         <div className="mt-3 flex min-w-0 flex-wrap gap-1">
+                                            <Tag className="m-0" color={prompt.published === false ? "default" : "green"}>
+                                                {prompt.published === false ? "已下架" : "已上架"}
+                                            </Tag>
                                             {prompt.category ? (
                                                 <Tag className="m-0 max-w-full truncate text-[11px]" color="blue">
                                                     {prompt.category}
@@ -270,12 +281,8 @@ export function AdminPromptsSection({ controller }: { controller: AdminDashboard
                                                 </Tag>
                                             ))}
                                         </div>
-                                        <div className="mt-3 flex justify-end">
-                                            <Popconfirm title="删除公共提示词？" okText="删除" cancelText="取消" onConfirm={() => deletePrompt(prompt.id)}>
-                                                <Button size="small" danger loading={deletingPromptId === prompt.id} icon={<Trash2 className="size-3.5" />}>
-                                                    删除
-                                                </Button>
-                                            </Popconfirm>
+                                        <div className="mt-3">
+                                            <PromptRowActions prompt={prompt} deleting={deletingPromptId === prompt.id} onView={setViewingPrompt} onEdit={openPromptEditor} onPublication={changePromptPublication} onDelete={deletePrompt} />
                                         </div>
                                     </div>
                                 </div>

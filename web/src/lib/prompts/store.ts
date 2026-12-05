@@ -8,6 +8,7 @@ import { readJsonDataFile, writeJsonDataFile } from "@/lib/server/data-adapter";
 type PromptScope = "library" | "user";
 
 type StoredPrompt = {
+    published?: boolean;
     id: string;
     scope: PromptScope;
     ownerUserId?: string;
@@ -59,6 +60,7 @@ type PromptListOptions = {
     page?: number;
     pageSize?: number;
     includeFacets?: boolean;
+    includeUnpublished?: boolean;
 };
 
 const PROMPT_DATA_FILE = "prompts.json";
@@ -80,7 +82,7 @@ export async function listPrompts(options: PromptListOptions) {
     const page = Math.max(1, options.page || 1);
     const pageSize = Math.max(1, Math.min(100, options.pageSize || 20));
     const base = db.prompts
-        .filter((item) => item.scope === options.scope)
+        .filter((item) => item.scope === options.scope && (options.includeUnpublished || item.published !== false))
         .filter((item) => (options.scope === "user" ? item.ownerUserId === options.ownerUserId : true))
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     const withoutTagFilter = includeFacets ? filterPrompts(base, { keyword, category, tags: [] }) : [];
@@ -110,7 +112,7 @@ export async function countAllLibraryPrompts() {
         return (await createPostgresRepositories().prompts.facets({ scope: "library" })).scopeTotal;
     }
     const db = await readPromptDb({ includeSeeds: true });
-    return db.prompts.filter((item) => item.scope === "library").length;
+    return db.prompts.filter((item) => item.scope === "library" && item.published !== false).length;
 }
 
 export async function createPrompt(scope: PromptScope, input: PromptInput, ownerUserId?: string) {
@@ -153,19 +155,13 @@ export async function createPrompt(scope: PromptScope, input: PromptInput, owner
 export async function updatePrompt(id: string, input: PromptInput, options: { scope: PromptScope; ownerUserId?: string }) {
     if (isPostgresDatabaseEnabled()) {
         await ensurePostgresSchema();
-        const repository = createPostgresRepositories().prompts;
-        const item = await repository.getById(id);
-        if (!item || !matchesPromptScope(item, options)) throw new AuthInputError("提示词不存在");
-        const normalized = normalizePromptInput({ ...promptInputFromRecord(item), ...input });
-        return toStoredPrompt(
-            await repository.upsert(
-                toPromptRecord({
-                    ...item,
-                    ...normalized,
-                    updatedAt: new Date().toISOString(),
-                }),
-            ),
-        );
+        return withPostgresTransaction(async (client) => {
+            const repository = createPostgresRepositories(client).prompts;
+            const item = await repository.getById(id, true);
+            if (!item || !matchesPromptScope(item, options)) throw new AuthInputError("提示词不存在");
+            const normalized = normalizePromptInput({ ...promptInputFromRecord(item), ...input });
+            return toStoredPrompt(await repository.upsert(toPromptRecord({ ...item, ...normalized, source: undefined, updatedAt: new Date().toISOString() })));
+        });
     }
 
     return mutatePromptDb((db) => {
@@ -178,6 +174,24 @@ export async function updatePrompt(id: string, input: PromptInput, options: { sc
         item.tags = next.tags;
         item.category = next.category;
         item.preview = next.preview;
+        item.source = undefined;
+        item.updatedAt = new Date().toISOString();
+        return item;
+    });
+}
+
+export async function setLibraryPromptPublication(id: string, published: boolean) {
+    if (isPostgresDatabaseEnabled()) {
+        await ensurePostgresSchema();
+        const item = await createPostgresRepositories().prompts.setPublication(id, published);
+        if (!item) throw new AuthInputError("提示词不存在", 404);
+        return toStoredPrompt(item);
+    }
+    return mutatePromptDb((db) => {
+        const item = db.prompts.find((prompt) => prompt.id === id && prompt.scope === "library");
+        if (!item) throw new AuthInputError("提示词不存在", 404);
+        item.published = published;
+        item.source = undefined;
         item.updatedAt = new Date().toISOString();
         return item;
     });
@@ -296,7 +310,7 @@ async function listPostgresPrompts(options: PromptListOptions) {
     const pageSize = Math.max(1, Math.min(100, options.pageSize || 20));
     const repository = createPostgresRepositories().prompts;
     const resultPromise = repository.list({ ...options, page, pageSize });
-    const facetsPromise = options.includeFacets === false ? undefined : repository.facets({ scope: options.scope, ownerUserId: options.ownerUserId, keyword: options.keyword, category: options.category });
+    const facetsPromise = options.includeFacets === false ? undefined : repository.facets({ scope: options.scope, ownerUserId: options.ownerUserId, keyword: options.keyword, category: options.category, includeUnpublished: options.includeUnpublished });
     const [result, facets] = await Promise.all([resultPromise, facetsPromise]);
     return {
         items: result.items.map(toStoredPrompt),
@@ -335,6 +349,7 @@ function toPromptRecord(prompt: StoredPrompt): PromptRecord {
         preview: prompt.preview,
         githubUrl: prompt.githubUrl,
         source: prompt.source,
+        ...(prompt.published === false ? { published: false } : {}),
         createdAt: prompt.createdAt,
         updatedAt: prompt.updatedAt,
     };
@@ -353,6 +368,7 @@ function toStoredPrompt(prompt: PromptRecord): StoredPrompt {
         preview: prompt.preview,
         githubUrl: prompt.githubUrl,
         source: prompt.source,
+        ...(prompt.published === false ? { published: false } : {}),
         createdAt: prompt.createdAt,
         updatedAt: prompt.updatedAt,
     });
@@ -436,8 +452,8 @@ async function insertPostgresPrompts(db: QueryExecutor, prompts: StoredPrompt[])
     for (const prompt of prompts) {
         await db.query(
             `
-            INSERT INTO prompts (id, scope, owner_user_id, title, cover_url, prompt, tags, category, preview, github_url, source, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            INSERT INTO prompts (id, scope, owner_user_id, title, cover_url, prompt, tags, category, preview, github_url, source, created_at, updated_at, published)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             ON CONFLICT (id) DO UPDATE SET
                 scope = EXCLUDED.scope,
                 owner_user_id = EXCLUDED.owner_user_id,
@@ -450,7 +466,8 @@ async function insertPostgresPrompts(db: QueryExecutor, prompts: StoredPrompt[])
                 github_url = EXCLUDED.github_url,
                 source = EXCLUDED.source,
                 created_at = EXCLUDED.created_at,
-                updated_at = EXCLUDED.updated_at
+                updated_at = EXCLUDED.updated_at,
+                published = EXCLUDED.published
             `,
             [
                 prompt.id,
@@ -466,6 +483,7 @@ async function insertPostgresPrompts(db: QueryExecutor, prompts: StoredPrompt[])
                 prompt.source || null,
                 prompt.createdAt,
                 prompt.updatedAt,
+                prompt.published !== false,
             ],
         );
     }
@@ -484,6 +502,7 @@ function mapPostgresPrompt(row: Record<string, unknown>): StoredPrompt {
         preview: dbText(row.preview),
         githubUrl: dbOptionalText(row.github_url),
         source: dbOptionalText(row.source),
+        ...(row.published === false ? { published: false } : {}),
         createdAt: dbIso(row.created_at),
         updatedAt: dbIso(row.updated_at),
     };
@@ -526,6 +545,7 @@ function normalizeStoredPrompt(value: StoredPrompt): StoredPrompt {
         preview: repairMojibakeText(value.preview || ""),
         githubUrl: value.githubUrl,
         source: value.source,
+        ...(value.published === false ? { published: false } : {}),
         createdAt: value.createdAt || now,
         updatedAt: value.updatedAt || value.createdAt || now,
     };

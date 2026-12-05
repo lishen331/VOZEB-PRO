@@ -27,6 +27,7 @@ import type { AuthSettings, PublicCdkCode, PublicUser, PublicUserSummary, UserSt
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import type { AdminSetupSummary } from "@/lib/server/admin-setup-status";
 import type { StoredGenerationLog } from "@/lib/server/generation-log-store";
+import { PromptRowActions } from "@/app/admin/prompts/components/prompt-row-actions";
 import type { Prompt } from "@/services/api/prompts";
 import { cdkStatusLabel, cdkStatusTone } from "./admin-dashboard-elements";
 
@@ -60,8 +61,8 @@ import type { AdminDashboardSettingsActions } from "./use-admin-dashboard-settin
 import type { AdminDashboardState, UserEditorValue } from "./use-admin-dashboard-state";
 
 export function useAdminDashboardTableModel({ state, data, settingsActions }: { state: AdminDashboardState; data: AdminDashboardDataActions; settingsActions: AdminDashboardSettingsActions }) {
-    const { currentUser, setupSummary, userForm, settings, updatingUserId, deletingPromptId, setViewingGenerationLog, setViewingCdkCode, editingUser, setEditingUser, creatingUser, setCreatingUser, activeSection } = state;
-    const { updateUser, createUser, deleteUser, deletePrompt, deleteGenerationLogsByIds, deleteCdkById, copyCdkPlainCode } = data;
+    const { currentUser, setupSummary, userForm, settings, updatingUserId, deletingPromptId, setViewingPrompt, setViewingGenerationLog, setViewingCdkCode, editingUser, setEditingUser, creatingUser, setCreatingUser, activeSection } = state;
+    const { updateUser, createUser, deleteUser, deletePrompt, openPromptEditor, changePromptPublication, deleteGenerationLogsByIds, deleteCdkById, copyCdkPlainCode } = data;
     const {} = settingsActions;
     const canManageUsers = hasAdminPermission(currentUser, "users.manage");
     const canManageBilling = hasAdminPermission(currentUser, "billing.manage");
@@ -257,15 +258,12 @@ export function useAdminDashboardTableModel({ state, data, settingsActions }: { 
                 </div>
             ),
         },
-        { title: "分类", dataIndex: "category", width: 140 },
+        { title: "分类", dataIndex: "category", width: 120 },
+        { title: "状态", width: 94, render: (_, record) => <Tag color={record.published === false ? "default" : "green"}>{record.published === false ? "已下架" : "已上架"}</Tag> },
         {
             title: "操作",
-            width: 90,
-            render: (_, record) => (
-                <Popconfirm title="删除公共提示词？" okText="删除" cancelText="取消" onConfirm={() => deletePrompt(record.id)}>
-                    <Button size="small" danger loading={deletingPromptId === record.id} icon={<Trash2 className="size-3.5" />} aria-label={`删除提示词 ${record.title}`} title={`删除提示词 ${record.title}`} />
-                </Popconfirm>
-            ),
+            width: 310,
+            render: (_, record) => <PromptRowActions prompt={record} deleting={deletingPromptId === record.id} onView={setViewingPrompt} onEdit={openPromptEditor} onPublication={changePromptPublication} onDelete={deletePrompt} />,
         },
     ];
     const generationLogColumns: TableColumnsType<StoredGenerationLog> = [

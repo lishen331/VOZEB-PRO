@@ -71,7 +71,7 @@ Schema 初始化在同一个事务中执行，并对已存在的业务表采用�
 - `vozeb_pro_payment_provider_events`：支付回调事件，用于保存支付商事件 ID、签名校验结果、原始 payload、`processing_at` 认领时间和处理状态，支持重复回调、超时接管和失败释放。
 - `vozeb_pro_cdk_codes` / `vozeb_pro_cdk_redemptions`：CDK 和兑换记录。新 CDK 使用同一条记录的完整 UUID 生成稳定密钥，不再预查并执行固定次数的随机碰撞重试；PostgreSQL 后台列表使用数据库侧的关键词、状态筛选、聚合统计和分页，只读取当前页兑换明细，文件 Provider 保持相同业务结果。
 - `vozeb_pro_announcements`：站内公告。
-- `vozeb_pro_prompts` / `vozeb_pro_prompt_seed_sources`：公共提示词、用户提示词和种子来源。
+- `vozeb_pro_prompts` / `vozeb_pro_prompt_seed_sources`：公共提示词、用户提示词和种子来源。公共提示词通过幂等补列 `published boolean NOT NULL DEFAULT true` 保存上架状态。已下架记录保留，可编辑、重新上架及随备份恢复。
 - `vozeb_pro_generation_logs` / `vozeb_pro_generation_log_assets`：文本、图片、视频和音频生成日志及结果资源地址；工作台日志通过 `conversation_id` 关联可恢复的 Agent 对话，`created_at` 独立索引用于后台近 7 日运营聚合，避免读取日志正文和媒体资产。
 - `vozeb_pro_generation_tasks`：文本、图片、视频、音频、Agent 和短剧整集合成（`render`）异步任务状态，用于跨请求、重启和多实例查询；数据库状态统一为 `pending/running/success/error/paused/cancelled`，各上游或 Agent 的 `planning/completed/failed` 等状态会在写入索引列时归一化，原始状态仍保留在 JSON payload 中。`execution_phase` 独立保存 `created/submitting/submitted/polling/result_ready/persisting/needs_review/review_pending/reviewing/review_unavailable/completed`，并通过 `upstream_task_id/channel_id/provider/query_path`、提交/轮询时间、上游状态、结果载荷、Worker 和租约字段恢复原任务。工作流任务同时记录 `workflow_key/workflow_version/upstream_workflow_id/business_code`；后台验证任务使用 `task_origin = 'admin-workflow-test'`，不关联学校、项目、正式作品或积分 receipt，普通任务保持 `task_origin = 'user'`。这些列和约束通过 `ADD COLUMN IF NOT EXISTS` 幂等升级旧库。Agent 普通生成完成后以成功任务进入持久复盘阶段；复盘调用失败会直接记录为不可用，不使用未配置的固定次数重复计费，也不回滚已成功生成结果。表内同时保存 `conversation_id/run_id/surface/project_id/parent_task_id/attempt_no/client_request_id`，用于后台任务中心追踪会话、运行、项目、父任务、尝试次数和幂等请求；到期恢复索引只覆盖非终态且可自动推进的执行阶段。非空 `(channel_id, upstream_task_id)` 唯一，保证可信回调只能精确匹配一条本地任务。
 
@@ -137,6 +137,8 @@ Agent Run 的状态与任务数组继续保存在 `generation_tasks.payload`，�
 
 - `vozeb_pro_schools`：学校租户根，主键为 `id`；`(status, updated_at DESC)` 支持平台按状态分页。成员、邀请码、班级和课程分配等租户子记录使用级联外键；已承接商单使用默认限制外键，不会随学校静默删除。
 - `vozeb_pro_school_memberships`：账号与学校的唯一成员关系，外键连接 `schools` 与 `users`；`UNIQUE (user_id)` 保证一个账号只能属于一所学校，`UNIQUE (school_id, id)` 为后续同租户复合外键提供目标。`is_protected_manager` 标记每校首位学校管理员，禁止降级、停用或删除，并同步至 RBAC 绑定保护标记。`(school_id, status, updated_at DESC)` 与 `(school_id, role, updated_at DESC)` 支持本校成员定向筛选。
+- `vozeb_pro_school_points_batches`：平台管理员按所选学校创建的个人永久积分批次，记录学校名称、操作人、范围、每人变更值、原因、排除人数及确认和完成时间。已确认批次按学校和时间分页，Worker 只认领尚未完成的已确认批次。
+- `vozeb_pro_school_points_batch_items`：确认前冻结的学校成员与账号快照，主键为 `(batch_id, user_id)`。另存预览余额、预估异常、执行状态、变更前后余额、失败原因、处理时间和唯一流水号。Worker 在同一个事务写入积分流水和成功明细，继承钱包的幂等规则。两张表由已有 Schema 初始化事务创建和建立索引，升级无需改写原余额或流水。
 - `vozeb_pro_school_invite_codes`：老师/学生邀请码只保存摘要；`UNIQUE (school_id, role)` 保证每校每种身份只有一条当前记录，`UNIQUE (code_digest)` 防止跨校摘要冲突，学校状态时间索引用于定向读取和轮换。
 - `vozeb_pro_school_classes`：本校班级，`UNIQUE (school_id, id)` 支持同租户复合引用，`(school_id, status, updated_at DESC)` 支持学校后台分页。
 - `vozeb_pro_school_class_members`：班级与成员关联，`UNIQUE (class_id, membership_id)` 防止重复加入；`(school_id, class_id)`、`(school_id, membership_id)` 复合外键同时约束班级和成员属于同一学校，对应两个学校定向索引支持按班级或成员读取。
@@ -207,6 +209,8 @@ IP 用户端读取限定 active 用户和已启用 IP。公共 IP 不需要学�
 按用户删除生成日志时，PostgreSQL 使用后台 `data_lifecycle.maintenanceBatchSize` 读取稳定排序批次，在事务内锁定并删除日志，每批提交后再按真实 `storageKey` 重新统计全站引用并清理媒体。管理员永久删除用户前会在同一用户行锁事务内分页锁定并快照该用户媒体登记，避免用户外键级联先删除对象存储定位信息；提交后才使用快照清理本地文件或 S3 对象。订单、邀请奖励、作品发布与治理等受保护商业记录仍遵循各自外键和运营留存规则，不能由媒体快照流程绕过。
 
 `vozeb_pro_published_works.publication_origin` 区分 `user_submission` 与 `official`；旧表按“`ADD COLUMN IF NOT EXISTS` → 默认回填 → CHECK 约束 → `(publication_origin, updated_at DESC)` 索引”有序幂等升级，现有记录默认归类为用户投稿。
+
+作品展示通过幂等补列增加 `pinned_at`、`display_view_offset` 和 `display_like_offset`。展示偏移默认 0，实际互动计数单独保留。作品版本使用 `presentation_identity` 保存展示身份，现有记录默认 `official`，补列后添加约束，支持 `official` 和 `example`。
 
 作品发布、广场治理和社区互动只在 PostgreSQL Provider 下启用。用户保存草稿、提交审核、编辑驳回稿、下架、重新上架以及管理员通过、驳回、下架都由 `workPublications` Repository 执行所有权校验和事务更新；用户主动下架后只能恢复最近一次已通过且公开可见的版本，管理员下架不能由用户直接恢复。用户或管理员只能在作品下架后永久删除发布主记录、全部版本快照、发布媒体关联、治理案件、通知和点赞，源素材、Canvas/短剧项目及媒体文件保持不变。`workGovernance` 使用稳定游标读取当前 `active + approved + public` 版本，并负责精选、举报、申诉和版本恢复。`workCommunity` 维护点赞、关注、拉黑、互动通知和 7/30 天榜单；只有有效账号、非作者且互动时已注册满 24 小时的点赞进入榜单分数。举报锁定提交时的版本，旧举报不会下架后来上线的新版本。公开媒体每次请求都会重新校验作品、版本和生命周期后再读取本地文件或生成短期对象签名地址。
 

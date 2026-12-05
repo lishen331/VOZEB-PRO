@@ -1,3 +1,4 @@
+import type { WorkPresentationIdentity } from "@/lib/work-presentation-identity";
 export type WorkGovernanceCaseType = "report" | "appeal";
 export type WorkGovernanceCaseStatus = "open" | "approved" | "rejected";
 
@@ -30,6 +31,7 @@ export type PublicGalleryItem = {
     slug: string;
     sourceType: "media" | "canvas" | "drama";
     publicationOrigin: "user_submission" | "official";
+    presentationIdentity?: WorkPresentationIdentity;
     viewCount: number;
     likeCount: number;
     isFeatured: boolean;

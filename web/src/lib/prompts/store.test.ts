@@ -46,3 +46,13 @@ describe("prompt store pagination", () => {
         expect(mocks.facets).toHaveBeenCalledTimes(1);
     });
 });
+
+it("passes admin visibility to the page and facets without exposing it by default", async () => {
+    mocks.list.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+    mocks.facets.mockResolvedValue({ tags: [], categories: [], scopeTotal: 0 });
+    await listPrompts({ scope: "library", includeUnpublished: true });
+    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ includeUnpublished: true }));
+    expect(mocks.facets).toHaveBeenLastCalledWith(expect.objectContaining({ includeUnpublished: true }));
+    await listPrompts({ scope: "library" });
+    expect(mocks.facets.mock.lastCall?.[0].includeUnpublished).not.toBe(true);
+});

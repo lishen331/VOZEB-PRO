@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     });
     return Response.json(result, {
         headers: {
-            "Cache-Control": "private, max-age=30, stale-while-revalidate=120",
+            "Cache-Control": "private, no-store",
         },
     });
 }
