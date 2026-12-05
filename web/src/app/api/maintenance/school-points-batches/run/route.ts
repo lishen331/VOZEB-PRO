@@ -2,7 +2,7 @@ import { apiError, apiSuccess } from "@/app/api/_shared/api-response";
 import { ensurePostgresSchema, getDatabaseProvider } from "@/lib/server/database";
 import { getInstallStatus } from "@/lib/server/install-status";
 import { isAuthorizedWorkerRequest, isWorkerTokenConfigured } from "@/lib/server/maintenance-auth";
-import { runSchoolPointsBatch } from "@/lib/server/school-points-batch-service";
+import { runSchoolPointsBatch, runSchoolPointsBatchWhenReady } from "@/lib/server/school-points-batch-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,8 @@ export async function POST(request: Request) {
         if (getDatabaseProvider() !== "postgres" || !(await getInstallStatus()).database.schemaReady) return apiSuccess({ claimed: 0 });
         await ensurePostgresSchema();
         // Use the same work limit as billing's existing maintenance lane.
-        return apiSuccess(await runSchoolPointsBatch(10));
+        const wait = new URL(request.url).searchParams.get("wait") === "1";
+        return apiSuccess(wait ? await runSchoolPointsBatchWhenReady(10, request.signal) : await runSchoolPointsBatch(10));
     } catch (error) {
         console.error("School points batch processing failed", error);
         return apiError(500, "积分批次处理失败");

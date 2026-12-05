@@ -544,7 +544,7 @@ const globalForPostgres = globalThis as typeof globalThis & {
     __vozebProPostgresNotifications?: PostgresNotificationState;
 };
 
-type PostgresNotificationListener = (payload: string) => void;
+type PostgresNotificationListener = (payload: string | null) => void;
 const POSTGRES_SCHEMA_LOCK_KEY = "vozeb-pro:schema";
 type PostgresNotificationState = {
     client?: Client;
@@ -624,20 +624,30 @@ export async function withPostgresTransaction<T>(handler: (client: QueryExecutor
     }
 }
 
-export async function subscribePostgresNotification(channel: string, listener: PostgresNotificationListener) {
+export async function subscribePostgresNotification(channel: string, onNotification: (payload: string) => void, onReconnect?: () => void) {
+    const listener: PostgresNotificationListener = (payload) => {
+        if (payload === null) onReconnect?.();
+        else onNotification(payload);
+    };
     const name = normalizeNotificationChannel(channel);
     const state: PostgresNotificationState = globalForPostgres.__vozebProPostgresNotifications ?? (globalForPostgres.__vozebProPostgresNotifications = { listeners: new Map() });
     const existing = state.listeners.get(name);
     const listeners = existing || new Set<PostgresNotificationListener>();
     listeners.add(listener);
     state.listeners.set(name, listeners);
-    if (state.client && !existing) await state.client.query(`LISTEN ${name}`);
-    else await ensurePostgresNotificationClient(state);
-    return () => {
+    const unsubscribe = () => {
         const current = state.listeners.get(name);
         current?.delete(listener);
         if (!current?.size) state.listeners.delete(name);
     };
+    try {
+        if (state.client) await state.client.query(`LISTEN ${name}`);
+        else await ensurePostgresNotificationClient(state);
+    } catch (error) {
+        unsubscribe();
+        throw error;
+    }
+    return unsubscribe;
 }
 
 async function ensurePostgresNotificationClient(state: PostgresNotificationState) {
@@ -666,7 +676,11 @@ function reconnectPostgresNotifications(state: PostgresNotificationState, client
     if (!state.listeners.size || state.reconnectTimer) return;
     state.reconnectTimer = setTimeout(() => {
         state.reconnectTimer = undefined;
-        void ensurePostgresNotificationClient(state).catch(() => reconnectPostgresNotifications(state, client));
+        void ensurePostgresNotificationClient(state)
+            .then(() => {
+                for (const listeners of state.listeners.values()) for (const listener of listeners) listener(null);
+            })
+            .catch(() => reconnectPostgresNotifications(state, client));
     }, 1_000);
     state.reconnectTimer.unref?.();
 }

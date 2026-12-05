@@ -14,3 +14,7 @@ export function nextGenerationWorkerPollPolicy({ claimed, idleBatches, baseIdleD
         idleBatches: currentIdleBatches + 1,
     };
 }
+
+export function schoolPointsWorkerDelayMs({ claimed, waited }) {
+    return Number(claimed) > 0 || waited === true ? 0 : 10_000;
+}
