@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-05，`codex/release-admin-works` 分支。当前源码包含 79 个 `page.tsx` 页面入口、450 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-03，`codex/release-practice-pool-20261203` 分支。当前源码包含 79 个 `page.tsx` 页面入口、449 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -282,8 +282,6 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
 | 提示词 | `/prompts`、`/my-prompts` | `/api/prompts`、`/api/my-prompts` | Auth Store/Prompt 数据 | PostgreSQL | 公开筛选、用户 CRUD |
 | 作品与社区 | `/works`、`/gallery`、分享页 | `/api/works`、`/api/public`、`/api/community` | Publication/Governance/Community | 作品版本、互动、媒体授权 | 发布、审核、互动、匿名读取 |
-| 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | 新版十列 CSV 支持官方和模拟用户混合导入，共用作者名；模板说明随文件提供，按文件名关联媒体并幂等创建草稿；选中并确认后发布指定版本 |
-| 官方作品编辑与媒体选择 | `/admin?section=works` | `/api/admin/works/media`、`/api/admin/works/[id]` | Work Publication、Official Work Media | 作品当前版本、封面和媒体顺序 | 在独立弹窗跨页多选永久媒体；编辑抽屉在添加入口下方展示作品媒体，按作品详情恢复封面和顺序 |
 | 计费与增长 | `/billing` | `/api/billing`、`/api/cdk`、`/api/referrals` | Billing/Coupon/Promotion/Referral | 支付上游、积分事务 | 下单、回调、退款、幂等 |
 | 管理后台 | `/admin`（上游配置 / RunningHub 工作流） | `/api/admin`、`/api/admin/runninghub/workflows` | RunningHub Workflow Service/Test Service、各管理 Service | 渠道配置、generation_tasks、审计日志、RunningHub | 渠道只存凭据且固定无限练习用途；工作流按 workflowCode 直连；启用硬门槛（JSON + 映射 + 当前指纹测试成功 + 渠道启用）；独立测试 origin、敏感字段脱敏 |
 | 后台维护 | 无用户页面 | `/api/maintenance` | Recovery、Refund、Lifecycle | Worker/维护 Token | 未授权拒绝、领取幂等、心跳 |

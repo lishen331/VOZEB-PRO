@@ -184,7 +184,6 @@ function extensionFromMime(mimeType: string) {
 
 function mimeTypeFromToken(token: string) {
     const lower = token.toLowerCase();
-    if (lower.endsWith(".png")) return "image/png";
     if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
     if (lower.endsWith(".webp")) return "image/webp";
     if (lower.endsWith(".gif")) return "image/gif";

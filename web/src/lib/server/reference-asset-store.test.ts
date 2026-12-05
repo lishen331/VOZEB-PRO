@@ -49,13 +49,6 @@ describe("reference asset lifecycle boundaries", () => {
         expect(written[0]).toBe(1);
     });
 
-    it("identifies local PNG references so their preview can use the image variant", async () => {
-        const key = "permanent/2026/01/01/images/20260101-000000-00000000-0000-4000-8000-000000000000.png";
-        mocks.stat.mockResolvedValue({ size: 12, mtimeMs: 0 });
-        mocks.getRegistration.mockResolvedValue({ storageKey: key });
-        await expect(readReferenceAsset(key)).resolves.toMatchObject({ mimeType: "image/png" });
-    });
-
     it("leaves expired temporary files for reference-aware maintenance", async () => {
         const registration = { storageKey: "temporary/2026/01/01/images/20260101-000000-00000000-0000-4000-8000-000000000000.png" };
         mocks.stat.mockResolvedValue({ size: 12, mtimeMs: 0 });
