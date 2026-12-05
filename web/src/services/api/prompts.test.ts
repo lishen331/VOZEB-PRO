@@ -15,7 +15,7 @@ describe("prompt library api", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         await fetchPrompts({ page: 1, keyword: "产品", category: "海报" });
-        expect(fetchMock).toHaveBeenCalledWith("/api/prompts?keyword=%E4%BA%A7%E5%93%81&category=%E6%B5%B7%E6%8A%A5&page=1");
+        expect(fetchMock).toHaveBeenCalledWith("/api/prompts?keyword=%E4%BA%A7%E5%93%81&category=%E6%B5%B7%E6%8A%A5&page=1", { cache: "no-store" });
     });
 
     it("does not request facets again while loading another page", async () => {
@@ -23,6 +23,6 @@ describe("prompt library api", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         await fetchPrompts({ page: 2, pageSize: 20, includeFacets: false });
-        expect(fetchMock).toHaveBeenCalledWith("/api/prompts?page=2&pageSize=20&includeFacets=0");
+        expect(fetchMock).toHaveBeenCalledWith("/api/prompts?page=2&pageSize=20&includeFacets=0", { cache: "no-store" });
     });
 });

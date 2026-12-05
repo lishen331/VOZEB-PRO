@@ -216,6 +216,7 @@ export function mapAnnouncement(row: Record<string, unknown>): AnnouncementRecor
 
 export function mapPrompt(row: Record<string, unknown>): PromptRecord {
     return {
+        ...(row.published === false ? { published: false } : {}),
         id: stringValue(row.id),
         scope: row.scope === "user" ? "user" : "library",
         ownerUserId: optionalString(row.owner_user_id),

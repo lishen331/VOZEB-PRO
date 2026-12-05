@@ -186,6 +186,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
         viewingCdkCode,
         setViewingCdkCode,
         promptModalOpen,
+        editingPrompt,
         activeSection,
         setActiveSection,
         mobileNavOpen,
@@ -332,7 +333,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             </div>
 
             <Modal
-                title="添加公共提示词"
+                title={editingPrompt ? "编辑公共提示词" : "添加公共提示词"}
                 open={promptModalOpen}
                 okText="保存提示词"
                 cancelText="取消"
@@ -348,7 +349,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                         <div className="admin-prompt-note mb-5 rounded-xl p-4">
                             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--gm-text)]">
                                 <Plus className="size-4 text-[var(--gm-text-2)]" />
-                                新增公共提示词
+                                {editingPrompt ? "编辑公共提示词" : "新增公共提示词"}
                             </div>
                             <p className="mt-1 text-xs leading-5 text-[var(--gm-text-2)]">建议填写远程图片封面 URL，用户端会直接显示封面，不走本地素材存储。</p>
                         </div>

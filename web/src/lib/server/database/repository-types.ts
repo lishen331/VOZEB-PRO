@@ -412,6 +412,7 @@ export type AnnouncementRecord = {
 };
 
 export type PromptRecord = {
+    published?: boolean;
     id: string;
     scope: PromptScope;
     ownerUserId?: string;
