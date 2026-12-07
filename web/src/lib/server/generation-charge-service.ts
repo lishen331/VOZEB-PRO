@@ -17,6 +17,8 @@ type ChargeInput = {
     idempotencyKey: string;
     requestFingerprint: string;
     billingContext?: SchoolComputeBillingContext;
+    /** Total resolved on the server from the authorized logical model and normalized generation parameters. */
+    fixedCost?: number;
 };
 
 type RefundInput = {
@@ -32,13 +34,15 @@ export async function chargeGeneration(input: ChargeInput): Promise<GenerationCh
     const amount = positiveAmount(input.amount);
     const units = positiveAmount(input.units);
     const idempotencyKey = required(input.idempotencyKey, "缺少生成扣费幂等编号");
+    const fixedCost = input.fixedCost === undefined ? undefined : positiveAmount(input.fixedCost);
     if (!input.billingContext) {
-        const personal = await consumeUserPoints(input.userId, input.model, amount, input.usageKind, idempotencyKey, input.requestFingerprint);
+        const pricing: [] | [{ fixedCost: number }] = fixedCost === undefined ? [] : [{ fixedCost }];
+        const personal = await consumeUserPoints(input.userId, input.model, amount, input.usageKind, idempotencyKey, input.requestFingerprint, ...pricing);
         return { receiptId: `points:${personal.recordId}`, sources: ["personal_points"], cost: personal.cost, personalPointsRemaining: personal.permanentRemaining + personal.dailyRemaining };
     }
     const settings = await getAuthSettings();
     const context = input.billingContext;
-    const schoolInput = { ...input, amount: Math.round(amount * resolveModelPointCost(settings.modelPointCosts, input.model, settings.logicalModels) * 100) / 100 };
+    const schoolInput = { ...input, amount: fixedCost ?? Math.round(amount * resolveModelPointCost(settings.modelPointCosts, input.model, settings.logicalModels) * 100) / 100 };
     const result =
         getDatabaseProvider() === "postgres"
             ? await withPostgresTransaction((executor) => chargeSchoolInsideTransaction(schoolInput, context, createSchoolDomainRepository(executor), createSchoolComputeRepository(executor)))

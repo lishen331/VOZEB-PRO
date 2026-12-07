@@ -35,6 +35,7 @@ import {
     systemAiRequestFingerprint,
 } from "@/lib/server/system-ai-billing";
 import { chargeGeneration, refundGenerationCharge } from "@/lib/server/generation-charge-service";
+import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
 import { resolveGenerationExecutionPolicy } from "@/lib/server/generation-execution-policy";
 import { isAgnesApiBaseUrl } from "@/lib/agnes-model-catalog";
 import { channelConnectionReady, protocolAuthHeaders, resolveChannelModelConfig } from "@/lib/channel-protocol-registry";
@@ -275,6 +276,8 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
         refundedPointsRemaining = refunded.personalPointsRemaining ?? null;
     };
     if (pointsRequest && executionPolicy.billingMode === "points") {
+        const fixedCost = executionProfile === "production" ? closedModelRequestPoints(access.logicalModelId, pointsRequest.usageKind, readRequestBody(contentType, billingPayload), settings.generationPointMultipliers) : undefined;
+        if (fixedCost === null) return NextResponse.json({ error: "该模型未配置此分辨率的积分价格，请选择其他分辨率" }, { status: 422 });
         try {
             chargeResult = await chargeGeneration({
                 userId,
@@ -285,6 +288,7 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
                 idempotencyKey: pointsIdempotencyKey!,
                 requestFingerprint: requestFingerprint!,
                 billingContext: verifiedBusinessRequest?.billingContext,
+                ...(fixedCost === undefined ? {} : { fixedCost }),
             });
         } catch (error) {
             if (isQuotaExceededError(error)) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -830,12 +834,26 @@ function wcapisVideoBillingPayload(payload: Record<string, unknown>) {
     return { ...payload, resolution: (metadata as Record<string, unknown>).resolution };
 }
 
-function videoParameterMultiplier(payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+function videoBillingParams(payload: Record<string, unknown>) {
     const parameters = payload.parameters && typeof payload.parameters === "object" && !Array.isArray(payload.parameters) ? (payload.parameters as Record<string, unknown>) : {};
-    return (
-        multiplierValue(multipliers?.videoQuality, normalizeVideoQualityKey(payload.resolution_name || payload.resolution || payload.quality || payload.vquality || parameters.resolution || parameters.quality || parameters.resolution_name)) *
-        multiplierValue(multipliers?.videoSeconds, normalizeVideoSecondsKey(payload.duration || payload.seconds || parameters.durationSeconds || parameters.duration || parameters.seconds))
-    );
+    return {
+        resolution: payload.resolution_name || payload.resolution || payload.quality || payload.vquality || parameters.resolution || parameters.quality || parameters.resolution_name,
+        seconds: payload.duration || payload.seconds || parameters.durationSeconds || parameters.duration || parameters.seconds,
+    };
+}
+
+function videoParameterMultiplier(payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+    const { resolution, seconds } = videoBillingParams(payload);
+    return multiplierValue(multipliers?.videoQuality, normalizeVideoQualityKey(resolution)) * multiplierValue(multipliers?.videoSeconds, normalizeVideoSecondsKey(seconds));
+}
+
+function closedModelRequestPoints(model: string, kind: PointUsageKind, payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+    if (kind === "image") return closedImagePoints(model, readImageResolutionKey(payload), payload.quality ?? nestedInput(payload).quality, readRequestCount(payload));
+    if (kind === "video") {
+        const { resolution, seconds } = videoBillingParams(payload);
+        return closedVideoPoints(model, resolution, seconds, multipliers?.videoSeconds?.["-1"]);
+    }
+    return undefined;
 }
 
 function multiplierValue(values: Record<string, number> | undefined, key: string) {
