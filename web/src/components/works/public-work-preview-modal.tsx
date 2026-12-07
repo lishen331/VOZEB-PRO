@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { getPublicWorkPublication, publicWorkPublicationsApi, recordPublicWorkPublicationView, type PublicWorkPublication } from "@/services/api/work-publications";
+import { getPublicWorkPreview, publicWorkPublicationsApi, recordPublicWorkPublicationView, type PublicWorkPublication } from "@/services/api/work-publications";
 import { createAgentPromptHref } from "@/lib/create-agent-prompt";
 import { userAvatarFallback } from "@/lib/user-avatar";
 import { PublicWorkCommunityActions } from "./public-work-community-actions";
@@ -43,11 +43,13 @@ export function PublicWorkPreviewModal({
     const [copyError, setCopyError] = useState("");
     const query = useQuery({
         queryKey: ["public-work", slug],
-        queryFn: () => getPublicWorkPublication(slug!),
+        queryFn: () => getPublicWorkPreview(slug!),
         enabled: Boolean(slug),
-        staleTime: 30_000,
+        staleTime: 0,
+        refetchOnWindowFocus: "always",
     });
-    const work = query.data;
+    const work = query.data?.work;
+    const canRemix = query.data?.canRemix === true && !query.isFetching && !query.isError;
     const hasProcess = Boolean(work?.hasProcess && work.processVersionId && (work.sourceType === "canvas" || work.sourceType === "drama"));
     const processQuery = useQuery({
         queryKey: ["public-work-process", slug, work?.processVersionId],
@@ -67,7 +69,7 @@ export function PublicWorkPreviewModal({
         if (!slug || viewedSlugs.current.has(slug)) return;
         viewedSlugs.current.add(slug);
         void recordPublicWorkPublicationView(slug)
-            .then((viewCount) => queryClient.setQueryData<PublicWorkPublication>(["public-work", slug], (current) => (current ? { ...current, viewCount } : current)))
+            .then((viewCount) => queryClient.setQueryData<Awaited<ReturnType<typeof getPublicWorkPreview>>>(["public-work", slug], (current) => (current ? { ...current, work: { ...current.work, viewCount } } : current)))
             .catch(() => undefined);
     }, [queryClient, slug]);
 
@@ -284,13 +286,13 @@ export function PublicWorkPreviewModal({
                                                 </Tooltip>
                                             ) : null}
                                         </div>
-                                        {!onUsePrompt && work.sourceType === "media" ? (
-                                            <Link
+                                        {canRemix && !onUsePrompt && work.sourceType === "media" ? (
+                                            <a
                                                 href={remixHref}
                                                 className="gm-btn-primary mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[var(--gm-radius)] border border-transparent bg-[image:var(--gm-gradient)] px-4 text-sm font-semibold !text-white shadow-[var(--gm-glow-blue)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gm-accent)]"
                                             >
                                                 <Sparkles className="size-4" /> 做同款
-                                            </Link>
+                                            </a>
                                         ) : null}
                                     </div>
                                 ) : null}

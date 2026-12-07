@@ -272,6 +272,9 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
+    if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性" }
+    if ($route.path -eq "/api/agent/runs") { return "查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限" }
+    if ($route.path -eq "/api/creative/conversations") { return "分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结增加、扣减或清零的积分预览名单，也可分页查询已确认批次" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
     if ($route.path -eq "/api/admin/prompts/[id]") { return "编辑公共提示词，按 published 上架或下架，以及删除记录" }
