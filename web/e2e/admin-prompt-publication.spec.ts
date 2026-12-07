@@ -2,6 +2,21 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { expectDialogWithinViewport, expectNoHorizontalOverflow } from "./responsive-helpers";
 
+test("提示词运营只保留一个添加提示词入口", async ({ page }) => {
+    await page.goto("/admin?section=prompts");
+    const addPrompt = page.getByRole("button", { name: "添加提示词", exact: true });
+    await expect(addPrompt).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /^添\s*加$/ })).toHaveCount(0);
+    const search = page.getByRole("textbox", { name: "搜索标题、分类、标签或提示词内容" });
+    await expect(search).toBeVisible();
+    await addPrompt.click();
+    const dialog = page.getByRole("dialog", { name: "添加公共提示词", exact: true });
+    await expect(dialog.getByRole("textbox", { name: "提示词标题" })).toBeVisible();
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(search).toBeVisible();
+});
+
 test("编辑公共提示词并下架后重新上架", async ({ page, request, browser, baseURL }, testInfo) => {
     page.setDefaultTimeout(10_000);
     const key = `运营-${randomUUID().slice(0, 8)}`;
@@ -16,7 +31,7 @@ test("编辑公共提示词并下架后重新上架", async ({ page, request, br
         const getPublic = async (random = false) => await (await noSession.request.get(`/api/prompts?category=${encodeURIComponent(key)}${random ? "&random=1" : ""}`)).json();
         expect((await getPublic()).items).toEqual([expect.objectContaining({ id: prompt.id, title: key })]);
         await page.goto("/admin?section=prompts");
-        const search = page.getByPlaceholder("搜索标题、分类、标签或提示词内容");
+        const search = page.getByRole("textbox", { name: "搜索标题、分类、标签或提示词内容", exact: true });
         await search.fill(key);
         await page.getByRole("button", { name: `编辑提示词 ${key}`, exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "编辑公共提示词" });

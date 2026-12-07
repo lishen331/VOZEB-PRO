@@ -129,6 +129,43 @@ describePostgres("school points batches on PostgreSQL", () => {
         }
     });
 
+    it("resets only permanent balances for the frozen range, using the live balance once", async () => {
+        const actor = randomUUID();
+        const school = await insertSchool();
+        const other = await insertSchool();
+        const funded = await insertMember(school, 7.45);
+        const zero = await insertMember(school, 0);
+        const transferred = await insertMember(school, 3.25);
+        const negative = await insertMember(school, -2);
+        const overLimit = await insertMember(school, 1_000_001);
+        const teacher = await insertMember(school, 12, "teacher");
+        const external = await insertMember(other, 3);
+        await postgresQuery("INSERT INTO daily_plan_point_wallets (user_id, date, plan_id, granted_points, remaining_points) VALUES ($1, CURRENT_DATE, 'free', 11.75, 9.5)", [funded.userId]);
+        const preview = await createSchoolPointsPreview(actor, school, { scope: "student", operation: "reset", reason: "学期结算" });
+        expect(preview).toMatchObject({ operation: "reset", total: 5, estimatedCount: 2, alreadyZeroCount: 1, estimatedDelta: -10.7, status: "preview" });
+        expect(await balance(funded.userId)).toBe(7.45);
+        await postgresQuery("UPDATE users SET points_balance=8.65 WHERE id=$1", [funded.userId]);
+        await postgresQuery("UPDATE school_memberships SET school_id=$1 WHERE id=$2", [other, transferred.id]);
+        const newcomer = await insertMember(school, 6.25);
+        await Promise.all([confirmSchoolPointsBatch(actor, school, preview.id), confirmSchoolPointsBatch(actor, school, preview.id)]);
+        expect(await runSchoolPointsBatch(1)).toEqual({ claimed: 1 });
+        expect(await runSchoolPointsBatch(20)).toEqual({ claimed: 4 });
+        const result = await getSchoolPointsBatch(actor, school, preview.id);
+        expect(result.batch).toMatchObject({ operation: "reset", status: "completed", actualDelta: -8.65, successful: 2, failed: 3 });
+        expect(result.items.items.find((item) => item.userId === funded.userId)).toMatchObject({ beforeBalance: 8.65, afterBalance: 0, recordId: expect.any(String) });
+        expect(result.items.items.find((item) => item.userId === zero.userId)).toMatchObject({ beforeBalance: 0, afterBalance: 0, recordId: null });
+        expect(await Promise.all([funded, zero, teacher, transferred, newcomer, external, negative, overLimit].map((item) => balance(item.userId)))).toEqual([0, 0, 12, 3.25, 6.25, 3, -2, 1_000_001]);
+        expect((await getSchoolPointsBatch(actor, school, preview.id, { filter: "issues" })).items.total).toBe(2);
+        await postgresQuery("UPDATE users SET points_balance=2.15 WHERE id=$1", [funded.userId]);
+        await confirmSchoolPointsBatch(actor, school, preview.id);
+        expect(await runSchoolPointsBatch(20)).toEqual({ claimed: 0 });
+        expect(await balance(funded.userId)).toBe(2.15);
+        expect((await postgresQuery("SELECT remaining_points FROM daily_plan_point_wallets WHERE user_id=$1", [funded.userId])).rows).toEqual([{ remaining_points: "9.50" }]);
+        expect((await listSchoolPointsBatches(actor, school, { id: preview.id })).items[0]).toMatchObject({ operation: "reset", amount: null });
+        expect((await postgresQuery("SELECT amount, description FROM point_records WHERE user_id=$1", [funded.userId])).rows).toEqual([{ amount: "-8.65", description: "学期结算" }]);
+        expect((await postgresQuery("SELECT id FROM point_records WHERE user_id=$1", [zero.userId])).rowCount).toBe(0);
+    });
+
     it("previews all pages and excludes disabled memberships or accounts", async () => {
         const actor = randomUUID();
         const school = await insertSchool();
