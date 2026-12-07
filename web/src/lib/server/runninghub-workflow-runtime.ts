@@ -336,6 +336,7 @@ export function resolvePracticeGenerationCandidates(
     capability: LogicalModelCapability,
     requestedModel: string,
     context: PracticeWorkflowContext | undefined,
+    imageReferenceCount = 2,
 ): ResolvedLogicalModel[] {
     const executionProfile: PracticeExecutionProfile = context?.executionProfile === "open-source-practice" ? "open-source-practice" : "production";
     if (executionProfile !== "open-source-practice") return resolveLogicalModelCandidates(settings, capability, requestedModel, "", executionProfile);
@@ -348,7 +349,7 @@ export function resolvePracticeGenerationCandidates(
             const { advancedConfig } = toSystemGenerationChannel(candidate);
             if (advancedConfig?.protocol === "runninghub") return false;
             if (capability === "text") return candidate.capabilityProfile?.supportsImageInput === true;
-            return advancedConfig?.supportsReferenceImage === true && candidate.capabilityProfile?.supportsReferenceImage !== false && (candidate.capabilityProfile?.maxReferenceImages ?? 2) >= 2;
+            return advancedConfig?.supportsReferenceImage === true && candidate.capabilityProfile?.supportsReferenceImage !== false && (candidate.capabilityProfile?.maxReferenceImages ?? 2) >= imageReferenceCount;
         });
     }
     if (context?.practiceImageTool) {

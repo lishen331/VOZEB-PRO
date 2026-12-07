@@ -74,9 +74,15 @@ export function publicTask(task: ImageTask) {
     };
 }
 
-export function sanitizeConfigs(config: ImageTaskConfig | undefined, settings: Awaited<ReturnType<typeof getAuthSettings>>, executionProfile: "production" | "open-source-practice" = "production", context?: GenerationTaskContext): ImageTaskConfig[] {
+export function sanitizeConfigs(
+    config: ImageTaskConfig | undefined,
+    settings: Awaited<ReturnType<typeof getAuthSettings>>,
+    executionProfile: "production" | "open-source-practice" = "production",
+    context?: GenerationTaskContext,
+    referenceCount?: number,
+): ImageTaskConfig[] {
     const requestedModel = config?.model || settings.defaultModels.imageModel;
-    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile });
+    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile }, referenceCount);
     return candidates.map((resolved) => {
         // 只有 RunningHub 工作流候选才挂工作流配置。练习池选出的普通渠道（OpenAI、模汇等）
         // 挂上去会抛「练习工作流渠道不可用」，画布生图在建任务前就失败。

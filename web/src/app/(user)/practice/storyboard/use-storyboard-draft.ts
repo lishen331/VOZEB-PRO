@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emptyStoryboard, isStoryboardId, readStoryboardAnalysis, readStoryboardModelJson, readStoryboardPlan, type StoryboardAction, type StoryboardDraft, type StoryboardJob, type StoryboardMode } from "@/lib/practice-storyboard";
+import { emptyStoryboard, isStoryboardId, readStoryboardAnalysis, readStoryboardModelJson, readStoryboardModelPlan, type StoryboardAction, type StoryboardDraft, type StoryboardJob, type StoryboardMode } from "@/lib/practice-storyboard";
+import { storyboardImagePrompt } from "@/lib/practice-storyboard-prompts";
 import { storyboardApi, pollStoryboardTask, StoryboardTaskError } from "@/services/api/practice-storyboard";
 import { parseServerMediaUrl, uploadServerMedia } from "@/services/server-media-storage";
+
+const INCOMPLETE_MODEL_CONTENT = "这一步没有得到完整内容，请重试";
 
 export function useStoryboardDraft() {
     const [draft, setDraft] = useState(() => emptyStoryboard(""));
@@ -70,8 +73,9 @@ export function useStoryboardDraft() {
             try {
                 await writes.current;
                 if (signal?.aborted) return;
-                const next = id ? await storyboardApi.get(id, signal) : emptyStoryboard("", mode);
+                const saved = id ? await storyboardApi.get(id, signal) : emptyStoryboard("", mode);
                 if (signal?.aborted) return;
+                const next = resumeDraft(saved);
                 revision.current = next.revision;
                 replace(next);
                 window.history.replaceState(null, "", id ? "?id=" + id : window.location.pathname);
@@ -134,15 +138,20 @@ export function useStoryboardDraft() {
                 if (action === "analysis" || action === "plan") {
                     try {
                         const input = readStoryboardModelJson(String(response.result.content || ""));
-                        const { mode, boardCount } = current.current;
-                        output = action === "analysis" ? { stage: 1, analysis: readStoryboardAnalysis(input) } : { stage: 2, plan: readStoryboardPlan(input, mode, boardCount), prompts: [], results: [] };
+                        const { mode, assets } = current.current;
+                        if (action === "analysis") {
+                            output = { stage: 1, analysis: readStoryboardAnalysis(input, assets) };
+                        } else {
+                            const plan = readStoryboardModelPlan(input);
+                            output = { stage: 3, plan, prompts: [storyboardImagePrompt(plan, mode, assets)], results: [] };
+                        }
                     } catch {
-                        throw new StoryboardTaskError("模型返回的分镜内容不完整，请重试这一步", true);
+                        throw new StoryboardTaskError(action === "plan" ? "AI 没有给出完整的九宫格方案，请重试" : INCOMPLETE_MODEL_CONTENT, true);
                     }
                 } else {
                     const image = response.result;
                     const url = String(image.serverUrl || image.url || image.remoteUrl || image.dataUrl || "");
-                    if (!url) throw new StoryboardTaskError("图片结果缺少可用地址，请重试这张板", true);
+                    if (!url) throw new StoryboardTaskError("没有收到可查看的图片，请重试", true);
                     const stored = parseServerMediaUrl(url);
                     const resultUrl = stored?.storageKey.startsWith("permanent/") ? stored.url : (await uploadServerMedia(url, "image")).url;
                     const index = Number(action.slice("board-".length));
@@ -180,9 +189,22 @@ export function useStoryboardDraft() {
         edit((value) => {
             const job = value.jobs[action];
             if (!job?.error) return value;
-            const next = job.mayRetry ? { requestId: crypto.randomUUID() } : { ...job, error: undefined, connectionLost: undefined };
+            // Recheck the saved result once for plans rejected by the old parser.
+            const recheckPlan = action === "plan" && job.task?.type === "text" && job.error === INCOMPLETE_MODEL_CONTENT;
+            const next = job.mayRetry && !recheckPlan ? { requestId: crypto.randomUUID() } : { ...job, error: undefined, connectionLost: undefined };
             return { ...value, jobs: { ...value.jobs, [action]: next } };
         });
 
     return { draft, loading, saving, error, edit, open, retry, checkpoint };
+}
+
+function resumeDraft(draft: StoryboardDraft): StoryboardDraft {
+    if (draft.stage === 4) return draft;
+    if ((draft.plan?.boards.length ?? 0) > 1 || (draft.stage === 2 && (!draft.plan || draft.jobs.plan))) {
+        return { ...draft, stage: draft.analysis ? 1 : 0, plan: undefined, prompts: [], results: [] };
+    }
+    if (draft.stage === 2 && draft.plan) {
+        return { ...draft, stage: 3, prompts: [storyboardImagePrompt(draft.plan, draft.mode, draft.assets)] };
+    }
+    return draft;
 }

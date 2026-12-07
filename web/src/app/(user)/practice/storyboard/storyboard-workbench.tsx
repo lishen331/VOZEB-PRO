@@ -2,16 +2,14 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clapperboard, Download, Film, History, ImagePlus, LayoutGrid, Maximize2, Plus, ScanLine, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, Film, History, ImagePlus, LayoutGrid, Maximize2, Plus, ScanLine, Sparkles, X } from "lucide-react";
 import { GammaButton } from "@/components/gamma-ui/gamma-button";
 import { Drawer } from "@/components/gamma-ui/gamma-ant-modal";
 import { ImageLightbox } from "@/components/gamma-ui/gamma-ant-image";
 import { Input } from "@/components/gamma-ui/gamma-ant-input";
-import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { imagePreviewUrl, originalImageDownloadUrl } from "@/lib/media-image-url";
 import { cn } from "@/lib/utils";
-import { STORYBOARD_MODES, STORYBOARD_STAGES, STORYBOARD_TITLE, type StoryboardAction, type StoryboardAsset, type StoryboardBoard, type StoryboardDraft, type StoryboardHistoryEntry, type StoryboardJob } from "@/lib/practice-storyboard";
-import { storyboardBoardPrompts } from "@/lib/practice-storyboard-prompts";
+import { STORYBOARD_MODES, STORYBOARD_STAGES, STORYBOARD_TITLE, type StoryboardAction, type StoryboardAsset, type StoryboardDraft, type StoryboardHistoryEntry, type StoryboardJob } from "@/lib/practice-storyboard";
 import { storyboardApi } from "@/services/api/practice-storyboard";
 import { uploadImage } from "@/services/image-storage";
 import { usePracticeImageInput } from "../components/use-practice-image-input";
@@ -21,20 +19,17 @@ import styles from "./storyboard.module.css";
 const card = "rounded-[var(--gm-radius-lg)] border border-[var(--gm-border)] bg-[var(--gm-surface)]";
 const muted = "text-sm leading-relaxed text-[var(--gm-text-2)]";
 const textAreaStyle = { variant: "borderless", className: styles.textArea } as const;
-const icons = [ImagePlus, ScanLine, Clapperboard, LayoutGrid, Film];
-const stepCopy = [
-    ["准备素材", "按顺序上传两张图，可以补充画面背景或剧情。"],
-    ["确认素材解读", "核对模型看到的内容，选择一个方向，也可以补充你自己的判断。"],
-    ["编辑分镜方案", "检查格位中的镜头和动作，确认人物、道具与场景能连起来。"],
-    ["确认整板提示词", "这里展示每张分镜板实际使用的提示词。确认后将连同两张原图提交生图。"],
-    ["九宫格结果", "每个段落交付一张完整的九宫格图片。"],
-];
+const icons = [ImagePlus, ScanLine, LayoutGrid, Film];
+const stepCopy = {
+    0: "上传一张开场或结尾图片就能开始。两张图都有，也可以一起上传。",
+    1: "看看画面里有哪些线索，再选一个你想尝试的方向。",
+    3: "先看看事情是怎样一步步发生的，再确认交给 AI 绘图的提示词。",
+    4: "",
+};
 
 export default function StoryboardWorkbench() {
     const { draft, loading, saving, error, edit, open, retry, checkpoint } = useStoryboardDraft();
-    const [view, setView] = useState<number | null>(null);
-    const [boardIndex, setBoard] = useState(0);
-    const [panelIndex, setPanel] = useState(0);
+    const [view, setView] = useState<(typeof STORYBOARD_STAGES)[number]["id"] | null>(null);
     const [uploading, setUploading] = useState<number | null>(null);
     const uploadLock = useRef(false);
     const [uploadError, setUploadError] = useState("");
@@ -43,19 +38,19 @@ export default function StoryboardWorkbench() {
     const [historyError, setHistoryError] = useState("");
     const heading = useRef<HTMLHeadingElement>(null);
     const scroll = useRef<HTMLElement>(null);
+    const stageBody = useRef<HTMLElement>(null);
     const stage = view ?? draft.stage;
+    const activeStep = STORYBOARD_STAGES.findIndex(({ id }) => id === stage);
+    const currentStep = STORYBOARD_STAGES[activeStep];
     const locked = draft.stage === 4;
     const pending = Object.values(draft.jobs).some((job) => job && !job.error);
     const readonly = locked || pending;
     const canEditAssets = stage === 0 && !readonly;
     const isBusy = loading || uploading !== null;
     const boards = draft.plan?.boards || [];
-    const selected = Math.min(boardIndex, Math.max(0, boards.length - 1));
-    const board = boards[selected];
     const labels = draft.mode === "transition" ? ["上一段尾帧", "下一段首帧"] : ["故事首帧", "故事尾帧"];
-    const bothUploaded = draft.assets.every(Boolean);
-    const completedBoards = draft.results.filter(Boolean).length;
-    const selectedAnchor = isAnchor(selected, panelIndex, boards.length);
+    const hasImage = draft.assets.some(Boolean);
+    const missingFrame = hasImage && (!draft.assets[0] ? "开场画面" : !draft.assets[1] ? "结尾画面" : null);
     const commit = (value: Parameters<typeof edit>[0], save = true) => {
         void edit(value, save).catch(() => undefined);
     };
@@ -67,13 +62,14 @@ export default function StoryboardWorkbench() {
     };
 
     useEffect(() => {
-        if (!loading) scroll.current?.scrollTo({ top: 0 });
+        if (!loading) {
+            scroll.current?.scrollTo({ top: 0 });
+            stageBody.current?.scrollTo({ top: 0 });
+        }
     }, [stage, loading]);
 
-    function navigate(next: number) {
+    function navigate(next: (typeof STORYBOARD_STAGES)[number]["id"]) {
         setView(next === draft.stage ? null : next);
-        setBoard(0);
-        setPanel(0);
         requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
     }
 
@@ -114,6 +110,7 @@ export default function StoryboardWorkbench() {
 
     function start(action: "analysis" | "plan") {
         commit((value) => {
+            if (!value.assets.some(Boolean)) return value;
             if (Object.values(value.jobs).some((job) => job && !job.error)) return value;
             const next = action === "analysis" ? invalidate(value, {}) : { ...value, prompts: [], results: [], jobs: {} };
             return { ...next, jobs: { [action]: { requestId: crypto.randomUUID() } } };
@@ -121,19 +118,10 @@ export default function StoryboardWorkbench() {
         setView(null);
     }
 
-    function confirmPlan() {
-        commit((value) => (value.plan ? { ...value, stage: 3, prompts: storyboardBoardPrompts(value.plan, value.mode), results: [], jobs: {} } : value));
-        setView(null);
-    }
-
     function generate() {
         commit((value) => {
-            if (value.stage !== 3 || !value.prompts.every((text) => text.trim())) return value;
-            const jobs: StoryboardDraft["jobs"] = {};
-            value.prompts.forEach((_, i) => {
-                jobs[boardAction(i)] = { requestId: crypto.randomUUID() };
-            });
-            return { ...value, stage: 4, results: value.prompts.map(() => null), jobs };
+            if (value.stage !== 3 || value.plan?.boards.length !== 1 || value.prompts.length !== 1 || !value.prompts[0]?.trim()) return value;
+            return { ...value, stage: 4, results: [null], jobs: { "board-0": { requestId: crypto.randomUUID() } } };
         });
         setView(null);
     }
@@ -150,71 +138,10 @@ export default function StoryboardWorkbench() {
 
     function switchDraft(id?: string) {
         setView(null);
-        setBoard(0);
-        setPanel(0);
         setUploadError("");
         setHistoryOpen(false);
         void open(id, draft.mode);
     }
-
-    function updateBoard(update: (board: StoryboardBoard) => StoryboardBoard) {
-        commit(
-            (value) =>
-                value.plan
-                    ? {
-                          ...value,
-                          stage: 2,
-                          prompts: [],
-                          plan: { ...value.plan, boards: value.plan.boards.map((item, i) => (i === selected ? update(item) : item)) },
-                      }
-                    : value,
-            false,
-        );
-    }
-
-    function changeBeat(index: number, text: string) {
-        commit(
-            (value) =>
-                value.plan
-                    ? {
-                          ...value,
-                          stage: 2,
-                          prompts: [],
-                          plan: { ...value.plan, beats: value.plan.beats.map((beat, i) => (i === index ? text : beat)) },
-                      }
-                    : value,
-            false,
-        );
-    }
-
-    function moveBeat(index: number, direction: -1 | 1) {
-        commit((value) => {
-            if (!value.plan) return value;
-            const beats = [...value.plan.beats];
-            [beats[index], beats[index + direction]] = [beats[index + direction], beats[index]];
-            return { ...value, stage: 2, prompts: [], plan: { ...value.plan, beats } };
-        });
-    }
-
-    const boardTabs = boards.length > 1 && (
-        <div className="flex flex-wrap gap-2" aria-label="分镜段落">
-            {boards.map((item, i) => (
-                <button
-                    key={i}
-                    className={styles.tab}
-                    type="button"
-                    aria-pressed={selected === i}
-                    onClick={() => {
-                        setBoard(i);
-                        setPanel(0);
-                    }}
-                >
-                    第 {i + 1} 板 <span>{item.title}</span>
-                </button>
-            ))}
-        </div>
-    );
-    const planValid = boards.length > 0 && boards.every((item, i) => item.panels.every((panel, index) => isAnchor(i, index, boards.length) || (panel.shot.trim() && panel.description.trim())));
 
     return (
         <main ref={scroll} className={styles.shell} onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
@@ -242,13 +169,13 @@ export default function StoryboardWorkbench() {
                     </div>
                 </header>
 
-                <nav className={styles.steps} aria-label="推演阶段" style={{ "--active-step": stage } as CSSProperties}>
-                    {STORYBOARD_STAGES.map((name, i) => {
+                <nav className={styles.steps} aria-label="推演阶段" style={{ "--active-step": activeStep } as CSSProperties}>
+                    {STORYBOARD_STAGES.map(({ id, title }, i) => {
                         const Icon = icons[i];
                         return (
-                            <button key={name} type="button" disabled={loading || i > draft.stage || uploading !== null} aria-current={i === stage ? "step" : undefined} onClick={() => navigate(i)}>
-                                <span className={styles.stepIcon}>{i < draft.stage && i !== stage ? <Check size={17} /> : <Icon size={17} />}</span>
-                                <span>{name}</span>
+                            <button key={id} type="button" disabled={isBusy || id > draft.stage} aria-current={id === stage ? "step" : undefined} onClick={() => navigate(id)}>
+                                <span className={styles.stepIcon}>{id < draft.stage && id !== stage ? <Check size={17} /> : <Icon size={17} />}</span>
+                                <span>{title}</span>
                             </button>
                         );
                     })}
@@ -294,7 +221,7 @@ export default function StoryboardWorkbench() {
                                             </div>
                                         ) : (
                                             <div className={styles.media}>
-                                                <span className={muted}>等待上传</span>
+                                                <span className={muted}>由 AI 补齐</span>
                                             </div>
                                         )}
                                     </div>
@@ -312,13 +239,13 @@ export default function StoryboardWorkbench() {
                             )}
                         </aside>
 
-                        <section key={stage} className={cn(card, styles.stage)} aria-labelledby="storyboard-stage" tabIndex={0}>
+                        <section ref={stageBody} key={stage} className={cn(card, styles.stage)} aria-labelledby="storyboard-stage" tabIndex={0}>
                             <div className={styles.stageBody}>
                                 <div className={styles.stageHeader}>
                                     <h2 ref={heading} tabIndex={-1} id="storyboard-stage" className="text-xl font-semibold tracking-tight outline-none">
-                                        {stepCopy[stage][0]}
+                                        {currentStep?.title}
                                     </h2>
-                                    <p className={cn(muted, "mt-1")}>{stepCopy[stage][1]}</p>
+                                    {currentStep && stepCopy[currentStep.id] && <p className={cn(muted, "mt-1")}>{stepCopy[currentStep.id]}</p>}
                                 </div>
 
                                 {stage === 0 && (
@@ -333,14 +260,14 @@ export default function StoryboardWorkbench() {
                                                         type="button"
                                                         aria-pressed={mode === draft.mode}
                                                         disabled={readonly || isBusy}
-                                                        onClick={() => commit((value) => (value.mode === mode ? value : invalidate(value, { mode, boardCount: 0 })))}
+                                                        onClick={() => commit((value) => (value.mode === mode ? value : invalidate(value, { mode })))}
                                                     >
                                                         <span className={styles.modeIcon}>
                                                             <Icon size={19} aria-hidden />
                                                         </span>
                                                         <div>
                                                             <strong>{STORYBOARD_MODES[mode]}</strong>
-                                                            <p>{mode === "transition" ? "把两个相邻片段接顺，生成一张分镜板。" : "从首尾画面补齐剧情，按段落生成分镜板。"}</p>
+                                                            <p>{mode === "transition" ? "想一想前后的动作或镜头怎样接得顺。" : "想一想角色遇到了什么，又做了什么选择。"}</p>
                                                         </div>
                                                     </button>
                                                 );
@@ -359,37 +286,19 @@ export default function StoryboardWorkbench() {
                                                     if (brief !== draft.brief) commit((value) => invalidate(value, { brief }), false);
                                                 }}
                                                 onBlur={saveField}
-                                                placeholder={draft.mode === "story" ? "写下你已确定的情节、人物关系，或留空让模型构思。" : "例如两个画面发生在同一个地点，人物一直站在原地。"}
+                                                placeholder={missingFrame ? `你希望${missingFrame}发生什么？可以写下你的设定，也可以留空让 AI 提议。` : "故事发生在哪里？你希望人物做什么？写下你已经想好的部分。"}
                                             />
                                         </label>
-                                        {draft.mode === "story" && (
-                                            <label className={styles.field}>
-                                                分镜板数量
-                                                <Select
-                                                    aria-label="分镜板数量"
-                                                    className="max-w-[220px]"
-                                                    value={draft.boardCount}
-                                                    disabled={readonly}
-                                                    onChange={(boardCount) => commit((value) => invalidate(value, { boardCount }))}
-                                                    options={[
-                                                        { value: 0, label: "由情节决定" },
-                                                        { value: 1, label: "1 张" },
-                                                        { value: 2, label: "2 张" },
-                                                        { value: 3, label: "3 张" },
-                                                    ]}
-                                                />
-                                            </label>
-                                        )}
-                                        <JobFeedback job={draft.jobs.analysis} waiting="正在解读两张参考图" onRetry={() => retryJob("analysis")} />
+                                        <JobFeedback job={draft.jobs.analysis} waiting="正在找画面里的线索" onRetry={() => retryJob("analysis")} />
                                         <div className={styles.actions}>
                                             {draft.analysis && (
                                                 <GammaButton variant="ghost" onClick={() => navigate(1)}>
-                                                    查看当前解读
+                                                    回看画面线索
                                                 </GammaButton>
                                             )}
                                             {!locked && !draft.jobs.analysis && (
-                                                <GammaButton disabled={!bothUploaded || isBusy} trailingIcon={<ArrowRight size={16} />} onClick={() => start("analysis")}>
-                                                    {draft.analysis ? "重新解析素材" : "解析素材"}
+                                                <GammaButton disabled={!hasImage || isBusy} trailingIcon={<ArrowRight size={16} />} onClick={() => start("analysis")}>
+                                                    {draft.analysis ? "重新找线索" : "看看画面线索"}
                                                 </GammaButton>
                                             )}
                                         </div>
@@ -399,25 +308,32 @@ export default function StoryboardWorkbench() {
                                 {stage === 1 && draft.analysis && (
                                     <>
                                         <div className={styles.twoColumns}>
-                                            {[draft.analysis.start, draft.analysis.end].map((frame, index) => (
-                                                <div className={styles.note} key={index}>
-                                                    <h3>{labels[index]}</h3>
-                                                    <ul>
-                                                        {frame.observations.map((text, i) => (
-                                                            <li key={i}>{text}</li>
-                                                        ))}
-                                                    </ul>
-                                                    {frame.uncertainties.length > 0 && (
-                                                        <p className="mt-3">
-                                                            <strong>待确认 </strong>
-                                                            {frame.uncertainties.join("；")}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            ))}
+                                            {[draft.analysis.start, draft.analysis.end].map(
+                                                (frame, index) =>
+                                                    draft.assets[index] && (
+                                                        <div className={styles.note} key={index}>
+                                                            <h3>{labels[index]}</h3>
+                                                            <ul>
+                                                                {frame.observations.map((text, i) => (
+                                                                    <li key={i}>{text}</li>
+                                                                ))}
+                                                            </ul>
+                                                            {frame.uncertainties.length > 0 && (
+                                                                <div className="mt-4 border-t border-[var(--gm-border)] pt-3">
+                                                                    <strong>你可以想一想</strong>
+                                                                    <ul className="mt-2">
+                                                                        {frame.uncertainties.map((question, i) => (
+                                                                            <li key={i}>{question}</li>
+                                                                        ))}
+                                                                    </ul>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ),
+                                            )}
                                         </div>
                                         <div className={styles.note}>
-                                            <h3>两帧之间的变化</h3>
+                                            <h3>{missingFrame ? `${missingFrame}可以怎么想？` : "两个画面有什么变化？"}</h3>
                                             <p className="whitespace-pre-line">{draft.analysis.difference}</p>
                                         </div>
                                         <div className="grid gap-3">
@@ -440,7 +356,7 @@ export default function StoryboardWorkbench() {
                                             })}
                                         </div>
                                         <label className={styles.field}>
-                                            创作方向和画面纠正 <span>选填</span>
+                                            你的想法 <span>选填</span>
                                             <Input.TextArea
                                                 {...textAreaStyle}
                                                 rows={3}
@@ -452,20 +368,20 @@ export default function StoryboardWorkbench() {
                                                     commit((value) => ({ ...value, guidance, stage: 1, plan: undefined, prompts: [], jobs: {} }), false);
                                                 }}
                                                 onBlur={saveField}
-                                                placeholder="也可以留空，交给模型选择接法。"
+                                                placeholder="你还注意到什么？也可以写下自己的拍法或故事走向。"
                                             />
                                         </label>
-                                        <JobFeedback job={draft.jobs.plan} waiting="正在将创作方向编排成分镜" onRetry={() => retryJob("plan")} />
+                                        <JobFeedback job={draft.jobs.plan} waiting="正在把你的想法排成九个画面" onRetry={() => retryJob("plan")} />
                                         <div className={styles.actions}>
                                             <GammaButton variant="ghost" onClick={() => navigate(0)}>
-                                                上一步
+                                                返回准备素材
                                             </GammaButton>
-                                            {draft.plan ? (
-                                                <GammaButton onClick={() => navigate(2)}>查看分镜方案</GammaButton>
+                                            {draft.stage >= 3 ? (
+                                                <GammaButton onClick={() => navigate(3)}>查看提示词</GammaButton>
                                             ) : (
                                                 !draft.jobs.plan && (
                                                     <GammaButton disabled={isBusy} trailingIcon={<ArrowRight size={16} />} onClick={() => start("plan")}>
-                                                        生成分镜方案
+                                                        生成绘图提示词
                                                     </GammaButton>
                                                 )
                                             )}
@@ -473,205 +389,72 @@ export default function StoryboardWorkbench() {
                                     </>
                                 )}
 
-                                {stage === 2 && draft.plan && board && (
+                                {stage === 3 && draft.plan && (
                                     <>
-                                        <p className={styles.planSummary}>{draft.plan.summary}</p>
                                         {draft.plan.beats.length > 0 && (
-                                            <details className={styles.disclosure}>
-                                                <summary>
-                                                    剧情节拍 <span>{draft.plan.beats.length} 段</span>
-                                                </summary>
-                                                <div className="grid gap-2">
+                                            <section className={styles.note} aria-labelledby="storyboard-beats">
+                                                <h3 id="storyboard-beats">剧情节拍</h3>
+                                                <ol className={styles.beats}>
                                                     {draft.plan.beats.map((beat, i) => (
-                                                        <div key={i} className={styles.beat}>
-                                                            <Input.TextArea
-                                                                {...textAreaStyle}
-                                                                aria-label={`情节 ${i + 1}`}
-                                                                rows={2}
-                                                                maxLength={220}
-                                                                value={beat}
-                                                                readOnly={readonly}
-                                                                onBlur={saveField}
-                                                                onChange={(event) => changeBeat(i, event.target.value)}
-                                                            />
-                                                            {!locked && (
-                                                                <div className="flex flex-wrap gap-1">
-                                                                    <GammaButton size="sm" variant="ghost" ariaLabel={`上移情节 ${i + 1}`} icon={<ArrowUp size={16} />} disabled={i === 0 || pending} onClick={() => moveBeat(i, -1)} />
-                                                                    <GammaButton
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        ariaLabel={`下移情节 ${i + 1}`}
-                                                                        icon={<ArrowDown size={16} />}
-                                                                        disabled={i === draft.plan!.beats.length - 1 || pending}
-                                                                        onClick={() => moveBeat(i, 1)}
-                                                                    />
-                                                                </div>
-                                                            )}
-                                                        </div>
+                                                        <li key={i}>{beat}</li>
                                                     ))}
-                                                    {!locked && !draft.jobs.plan && (
-                                                        <GammaButton variant="outline" className="justify-self-start" disabled={isBusy || draft.plan.beats.some((beat) => !beat.trim())} onClick={() => start("plan")}>
-                                                            按当前节拍重排分镜
-                                                        </GammaButton>
-                                                    )}
-                                                </div>
-                                            </details>
+                                                </ol>
+                                            </section>
                                         )}
-                                        <JobFeedback job={draft.jobs.plan} waiting="正在按当前节拍重排分镜" onRetry={() => retryJob("plan")} />
-                                        {boardTabs}
-                                        <div className={styles.editor}>
-                                            <div className={styles.grid} aria-label="九宫格镜头">
-                                                {board.panels.map((panel, i) => {
-                                                    const anchor = isAnchor(selected, i, boards.length);
-                                                    return (
-                                                        <button
-                                                            key={i}
-                                                            className={styles.cell}
-                                                            type="button"
-                                                            data-anchor={anchor ? true : undefined}
-                                                            aria-pressed={panelIndex === i}
-                                                            aria-label={`镜头 ${i + 1}${anchor ? "，原图" : ""}`}
-                                                            onClick={() => setPanel(i)}
-                                                        >
-                                                            <span>{String(i + 1).padStart(2, "0")}</span>
-                                                            {anchor && draft.assets[anchor - 1] ? <SourceImage url={draft.assets[anchor - 1]!.url} label={labels[anchor - 1]} /> : <strong>{panel.shot}</strong>}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                            <div className={styles.shotDetail}>
-                                                <h3 className={styles.shotHeading}>
-                                                    镜头 {panelIndex + 1}
-                                                    {selectedAnchor !== 0 && <span>{labels[selectedAnchor - 1]} · 原图锚点</span>}
-                                                </h3>
-                                                <label className={styles.field}>
-                                                    景别与机位
-                                                    <Input.TextArea
-                                                        {...textAreaStyle}
-                                                        rows={2}
-                                                        maxLength={80}
-                                                        value={board.panels[panelIndex].shot}
-                                                        readOnly={readonly || Boolean(selectedAnchor)}
-                                                        onBlur={saveField}
-                                                        onChange={(event) => {
-                                                            const shot = event.target.value;
-                                                            updateBoard((item) => ({ ...item, panels: item.panels.map((panel, i) => (i === panelIndex ? { ...panel, shot } : panel)) }));
-                                                        }}
-                                                    />
-                                                </label>
-                                                <label className={styles.field}>
-                                                    画面与连戏
-                                                    <Input.TextArea
-                                                        {...textAreaStyle}
-                                                        rows={6}
-                                                        maxLength={600}
-                                                        value={board.panels[panelIndex].description}
-                                                        readOnly={readonly || Boolean(selectedAnchor)}
-                                                        onBlur={saveField}
-                                                        onChange={(event) => {
-                                                            const description = event.target.value;
-                                                            updateBoard((item) => ({ ...item, panels: item.panels.map((panel, i) => (i === panelIndex ? { ...panel, description } : panel)) }));
-                                                        }}
-                                                    />
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <details className={cn(styles.disclosure, "text-sm text-[var(--gm-text-2)]")}>
-                                            <summary>查看本板连戏依据</summary>
-                                            <p className="mt-2">{board.continuity}</p>
-                                            <p className="mt-2">入场 · {board.entryState}</p>
-                                            <p>出场 · {board.exitState}</p>
-                                        </details>
+                                        {draft.prompts.map((prompt, index) => (
+                                            <label key={index} className={styles.field}>
+                                                {boards.length > 1 ? boards[index]?.title : "绘图提示词"}
+                                                <Input.TextArea
+                                                    {...textAreaStyle}
+                                                    rows={10}
+                                                    maxLength={20000}
+                                                    value={prompt}
+                                                    readOnly={locked}
+                                                    onBlur={locked ? undefined : saveField}
+                                                    onChange={(event) => {
+                                                        const text = event.target.value;
+                                                        commit((value) => ({ ...value, prompts: [text] }), false);
+                                                    }}
+                                                />
+                                            </label>
+                                        ))}
                                         <div className={styles.actions}>
                                             <GammaButton variant="ghost" onClick={() => navigate(1)}>
-                                                上一步
-                                            </GammaButton>
-                                            {locked || draft.stage === 3 ? (
-                                                <GammaButton onClick={() => navigate(3)}>查看整板提示词</GammaButton>
-                                            ) : (
-                                                <GammaButton disabled={!planValid || isBusy || !!draft.jobs.plan} trailingIcon={<ArrowRight size={16} />} onClick={confirmPlan}>
-                                                    查看整板提示词
-                                                </GammaButton>
-                                            )}
-                                        </div>
-                                    </>
-                                )}
-
-                                {stage === 3 && board && (
-                                    <>
-                                        {boardTabs}
-                                        <label className={styles.field}>
-                                            第 {selected + 1} 板 · {board.title}
-                                            <Input.TextArea
-                                                {...textAreaStyle}
-                                                key={selected}
-                                                rows={15}
-                                                maxLength={20000}
-                                                value={draft.prompts[selected] ?? ""}
-                                                readOnly={locked}
-                                                onBlur={saveField}
-                                                onChange={(event) => {
-                                                    const prompt = event.target.value;
-                                                    commit((value) => ({ ...value, prompts: value.prompts.map((text, i) => (i === selected ? prompt : text)) }), false);
-                                                }}
-                                            />
-                                        </label>
-                                        <div className={styles.actions}>
-                                            <GammaButton variant="ghost" onClick={() => navigate(2)}>
-                                                上一步
+                                                返回画面线索
                                             </GammaButton>
                                             {locked ? (
-                                                <GammaButton onClick={() => navigate(4)}>查看生成结果</GammaButton>
+                                                <GammaButton onClick={() => navigate(4)}>查看结果</GammaButton>
                                             ) : (
-                                                <GammaButton icon={<Sparkles size={17} />} disabled={isBusy || !draft.prompts.length || draft.prompts.some((prompt) => !prompt.trim())} onClick={generate}>
-                                                    确认并生成 {boards.length} 张分镜板
+                                                <GammaButton icon={<Sparkles size={17} />} disabled={isBusy || !draft.prompts[0]?.trim()} onClick={generate}>
+                                                    确认并生成九宫格
                                                 </GammaButton>
                                             )}
                                         </div>
                                     </>
                                 )}
 
-                                {stage === 4 && (
-                                    <>
-                                        <div className={styles.resultToolbar}>
-                                            <div className={styles.resultProgress}>
-                                                <span className={muted} role="status">
-                                                    已完成 {completedBoards} / {boards.length} 板
-                                                </span>
-                                                <progress aria-label="分镜板生成进度" value={completedBoards} max={boards.length} />
-                                            </div>
-                                            <GammaButton variant="ghost" size="sm" onClick={() => navigate(3)}>
-                                                回看提示词
-                                            </GammaButton>
-                                        </div>
-                                        {boards.map((item, index) => {
-                                            const result = draft.results[index];
-                                            const action = boardAction(index);
-                                            return (
-                                                <article key={index} className={styles.result}>
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                        <div>
-                                                            <h3 className="font-semibold">
-                                                                第 {index + 1} 板 · {item.title}
-                                                            </h3>
-                                                            <p className={muted}>{item.summary}</p>
-                                                        </div>
-                                                        {result && (
+                                {stage === 4 &&
+                                    boards.map((item, index) => {
+                                        const result = draft.results[index];
+                                        const action = boardAction(index);
+                                        return (
+                                            <article key={index} className={styles.result}>
+                                                {result ? (
+                                                    <>
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <h3 className="font-semibold">{item.title}</h3>
                                                             <a className={styles.back} href={originalImageDownloadUrl(result.url)} download>
-                                                                <Download size={16} aria-hidden /> 下载整张
+                                                                <Download size={16} aria-hidden /> 下载图片
                                                             </a>
-                                                        )}
-                                                    </div>
-                                                    {result ? <BoardPreview url={result.url} label={`第 ${index + 1} 张九宫格`} /> : <JobFeedback job={draft.jobs[action]} waiting={`正在绘制第 ${index + 1} 张九宫格`} onRetry={() => retryJob(action)} />}
-                                                    <details>
-                                                        <summary className="cursor-pointer text-sm text-[var(--gm-text-2)]">本板生成提示词</summary>
-                                                        <pre className="mt-2 font-sans text-sm whitespace-pre-wrap break-words">{draft.prompts[index]}</pre>
-                                                    </details>
-                                                </article>
-                                            );
-                                        })}
-                                    </>
-                                )}
+                                                        </div>
+                                                        <BoardPreview url={result.url} label={item.title || "九宫格"} />
+                                                    </>
+                                                ) : (
+                                                    <JobFeedback job={draft.jobs[action]} waiting="正在绘制九宫格" onRetry={() => retryJob(action)} />
+                                                )}
+                                            </article>
+                                        );
+                                    })}
                             </div>
                         </section>
                     </div>
@@ -701,7 +484,7 @@ export default function StoryboardWorkbench() {
                                 <span className="min-w-0">
                                     <strong className="block truncate">{item.title}</strong>
                                     <small>
-                                        {STORYBOARD_MODES[item.mode]} · {STORYBOARD_STAGES[item.stage]} · {new Date(item.updatedAt).toLocaleString("zh-CN")}
+                                        {STORYBOARD_MODES[item.mode]} · {STORYBOARD_STAGES.find(({ id }) => id === item.stage)?.title ?? "草稿"} · {new Date(item.updatedAt).toLocaleString("zh-CN")}
                                     </small>
                                 </span>
                                 <ChevronRight size={16} className="shrink-0" aria-hidden />
@@ -716,10 +499,6 @@ export default function StoryboardWorkbench() {
 
 function boardAction(index: number): StoryboardAction {
     return `board-${index}`;
-}
-
-function isAnchor(board: number, cell: number, count: number) {
-    return board === 0 && cell === 0 ? 1 : board === count - 1 && cell === 8 ? 2 : 0;
 }
 
 function SourceImage({ url, label }: { url: string; label: string }) {
