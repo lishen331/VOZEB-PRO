@@ -66,8 +66,11 @@ test("公共提示词收藏可在我的素材中查询", async ({ page, request 
     try {
         await page.goto("/prompts");
         await page.getByPlaceholder("搜索标题或提示词").fill(key);
+        await expect(page.getByRole("heading", { name: key, exact: true })).toBeVisible();
+        const addAsset = page.getByRole("button", { name: "加入我的素材", exact: true });
+        await expect(addAsset).toHaveCount(1);
         const saved = page.waitForResponse((response) => response.url().endsWith("/api/library-assets") && response.request().method() === "POST");
-        await page.getByRole("button", { name: "加入我的素材", exact: true }).click();
+        await addAsset.click();
         const response = await saved;
         expect(response.ok(), await response.text()).toBe(true);
         const {
