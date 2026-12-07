@@ -287,6 +287,22 @@ describe("channel protocol registry", () => {
         expect(normalizeStrictChannelModelConfigs(vision).advancedConfig?.modelConfigs?.["text-model"]).toMatchObject({ supportsImageInput: true });
     });
 
+    it("upgrades the stored text-only MJ preset without rewriting the channel or other models", () => {
+        const current = protocolModelConfig("tuzi-midjourney", "image", "mj_imagine")!;
+        const legacy = { ...current, editPath: "", supportsReferenceImage: false, referenceRule: "" };
+        const newApi = applyChannelProtocol(channel, "newapi");
+        const advanced = { ...newApi.advancedConfig!, modelConfigs: { mj_imagine: legacy, other: legacy } };
+        const saved: SystemModelChannel = { ...newApi, models: ["mj_imagine"], advancedConfig: advanced };
+
+        expect(resolveChannelModelConfig(advanced, "mj_imagine")).toEqual(current);
+        expect(resolveChannelModelConfig(advanced, "other")).toBe(legacy);
+        expect(advanced.modelConfigs.mj_imagine).toBe(legacy);
+        expect(channelProtocolValidationErrors(saved)).toEqual([]);
+        expect(normalizeStrictChannelModelConfigs(saved).advancedConfig?.modelConfigs?.mj_imagine).toEqual(current);
+        const invalid = { ...saved, advancedConfig: { ...advanced, modelConfigs: { mj_imagine: { ...legacy, createPath: "/wrong" } } } };
+        expect(channelProtocolValidationErrors(invalid)).not.toEqual([]);
+    });
+
     it("repairs stale strict model routes before an admin settings save", () => {
         const stale = applyChannelProtocol({ ...channel, models: ["doubao-seedance-2-0"] }, "newapi");
         const key = "doubao-seedance-2-0";

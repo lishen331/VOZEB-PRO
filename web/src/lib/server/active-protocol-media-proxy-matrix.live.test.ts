@@ -413,7 +413,7 @@ function imageTask(channel: ProxyChannel, edit: boolean): ImageTask {
                       id: "reference",
                       name: "reference.png",
                       type: "image/png",
-                      dataUrl: protocol === "yumeng" ? `${fixtureOrigin}/media/fixture.png` : ["sub2api", "custom", "modelbay-image-task"].includes(protocol) ? "https://cdn.example.com/reference.png" : PNG_DATA_URL,
+                      dataUrl: protocol === "yumeng" ? `${fixtureOrigin}/media/fixture.png` : ["sub2api", "custom", "modelbay-image-task", "tuzi-midjourney"].includes(protocol) ? "https://cdn.example.com/reference.png" : PNG_DATA_URL,
                   },
               ]
             : [],
@@ -463,7 +463,7 @@ function expectProxyRequests(channel: ProxyChannel, createPath: string | undefin
     const body = request.body.toString(request.contentType.includes("multipart/form-data") ? "latin1" : "utf8");
     expect(request.path).toBe(upstreamPath(channel.upstreamBaseUrl, createPath.replace(":model", model)));
     expect(request.body.byteLength).toBeGreaterThan(0);
-    if (createPath === "/mj/submit/imagine") expect(JSON.parse(body)).toEqual({ prompt: expect.any(String) });
+    if (createPath === "/mj/submit/imagine") expect(JSON.parse(body)).toEqual({ prompt: referenceRequired ? expect.stringMatching(/^https:\/\/cdn\.example\.com\/reference\.png\s/) : expect.any(String) });
     else expect(decodeURIComponent(request.path).includes(model) || body.includes(model)).toBe(true);
     expect(request.headers["idempotency-key"]).toBeTruthy();
     expect(request.headers["x-client-request-id"]).toBeTruthy();

@@ -380,8 +380,8 @@ export const registeredChannelProtocolDefinitions: ChannelProtocolDefinition[] =
     },
     {
         id: "tuzi-midjourney",
-        label: "兔子 Midjourney（文生图）",
-        description: "兔子 mj_imagine 原生异步协议。仅文生图；任务成功后读取 imageUrl。",
+        label: "兔子 Midjourney",
+        description: "兔子 mj_imagine 原生异步协议，支持文生图和普通参考图；任务成功后读取 imageUrl。",
         apiFormat: "openai",
         authMode: "bearer",
         defaultBaseUrl: "https://api.tu-zi.com",
@@ -391,6 +391,7 @@ export const registeredChannelProtocolDefinitions: ChannelProtocolDefinition[] =
             image: {
                 capability: "image",
                 createPath: "/mj/submit/imagine",
+                editPath: "/mj/submit/imagine",
                 queryPath: "/mj/task/:task_id/fetch",
                 queryMethod: "GET",
                 taskIdField: "result",
@@ -398,7 +399,8 @@ export const registeredChannelProtocolDefinitions: ChannelProtocolDefinition[] =
                 resultField: "imageUrl",
                 requestTemplate: '{"prompt":"{{prompt}}"}',
                 successCodes: ["1", "22"],
-                supportsReferenceImage: false,
+                referenceRule: "按顺序将可访问的 HTTPS 图片 URL 放在 prompt 开头。参考图用于引导新图，不是蒙版编辑。",
+                supportsReferenceImage: true,
             },
         },
         strict: true,
@@ -701,13 +703,21 @@ export function resolveChannelModelConfig(config: SystemChannelAdvancedConfig | 
     // New API 的 OpenAI 图片接口只转换 imagen 模型，gemini-*-image 会报 "only imagen models are supported"
     //（2026-10-28 staging 实测）；同一 key 走原生 /v1beta generateContent 可用。读取时纠正为 Gemini 格式。
     if (modelConfig && configuredProtocol === "newapi" && isGeminiImageModel(model) && modelConfig.apiFormat !== "gemini") return { ...modelConfig, apiFormat: "gemini" as const };
-    if (modelConfig) return modelConfig;
+    if (modelConfig) return resolveLegacyMidjourneyModelConfig(key, modelConfig);
     const capability = protocolCatalogCapability(config.protocol) || config.modelCapabilities?.[key] || inferModelCapability(model);
     const operation = config.operationConfigs?.[capability];
     if (isLegacyDoubaoSeedanceModel(model) && isLegacyVideoProtocol(operation?.protocol || config.protocol) && capability === "video") {
         return protocolModelConfig("seedance", "video", model);
     }
     return operation;
+}
+
+// The text-only preset was persisted in production before the runtime gained reference support.
+// Repair only its old reference fields; an explicit logical-binding capability still takes precedence.
+function resolveLegacyMidjourneyModelConfig(key: string, config: SystemChannelModelConfig): SystemChannelModelConfig {
+    if (key !== "mj_imagine" || config.protocol !== "tuzi-midjourney" || config.capability !== "image" || config.editPath || config.supportsReferenceImage !== false) return config;
+    const preset = protocolModelConfig("tuzi-midjourney", "image", key)!;
+    return { ...config, editPath: preset.editPath, referenceRule: preset.referenceRule, supportsReferenceImage: preset.supportsReferenceImage };
 }
 
 function operationConfigsFor(config: SystemChannelAdvancedConfig, key: string) {
@@ -847,8 +857,9 @@ export function channelProtocolValidationErrors(channel: SystemModelChannel) {
     for (const model of channel.models) {
         const key = normalizeModelId(model);
         // Validate the persisted shape itself. Runtime compatibility repairs
-        // must not hide an invalid admin configuration from the settings UI.
-        const config = advanced.modelConfigs?.[key] || advanced.operationConfigs?.[advanced.modelCapabilities?.[key] || inferModelCapability(model)];
+        // must not hide invalid admin paths. The known old MJ reference fields are the only exception.
+        const stored = advanced.modelConfigs?.[key];
+        const config = stored ? resolveLegacyMidjourneyModelConfig(key, stored) : advanced.operationConfigs?.[advanced.modelCapabilities?.[key] || inferModelCapability(model)];
         const protocol = config?.protocol || advanced.protocol;
         const definition = channelProtocolDefinition(protocol);
         if (protocol === "custom") {

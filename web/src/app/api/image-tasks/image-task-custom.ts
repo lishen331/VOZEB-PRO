@@ -12,7 +12,7 @@ import { supportsPracticeReferenceLocalEdit } from "@/lib/server/practice-image-
 import { preparePracticeLocalEditGuide } from "@/lib/server/practice-local-edit-service";
 
 import { buildModelBayImageTaskRequest, buildTuziImageTaskFormData, buildTuziImageTaskJsonRequest, isAsyncImageTaskProtocol, type AsyncImageTaskProtocol } from "./image-task-async-request";
-import { publicImageReferenceRequestUrl } from "./image-task-openai";
+import { publicImageReferenceRequestUrl } from "./image-task-reference-urls";
 import { IMAGE_TASK_POLL_INTERVAL_MS, type ImageApiResponse, type ImageTaskResult } from "./image-task-types";
 import {
     findImageResults,
@@ -46,11 +46,25 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
     const workflow = workflowConfigForTask(task);
     if (!advanced?.createPath || !advanced.resultField || (advanced.protocol === "runninghub" && (!advanced.taskIdField || !advanced.queryPath))) throw new GenerationSubmissionSafeFailure("图片异步协议缺少创建、查询或结果字段");
     if (advanced.protocol === "tuzi-midjourney") {
-        if (task.kind === "edit" || task.references.length || task.mask) throw new GenerationSubmissionSafeFailure("兔子 Midjourney 当前仅支持文生图，不支持参考图或蒙版编辑");
+        if (task.mask || task.practiceOutpainting || config.outputMode === "layers" || config.outputBackground === "transparent") {
+            throw new GenerationSubmissionSafeFailure("兔子 Midjourney 支持普通参考图，不支持蒙版、扩图、分层或透明背景编辑");
+        }
+        if (task.kind === "edit" && !task.references.length) throw new GenerationSubmissionSafeFailure("请添加参考图片");
+        const context = { ownerUserId: task.userId, taskId: task.id };
+        const references = await Promise.all(
+            task.references.map(async (reference) => {
+                const image = new URL(await publicImageReferenceRequestUrl(reference, origin, publicOrigin, context));
+                if (image.protocol !== "https:" || image.username || image.password) throw new Error("参考图必须是可公开读取的 HTTPS 图片链接");
+                return image.href;
+            }),
+        ).catch(() => {
+            throw new GenerationSubmissionSafeFailure("兔子 Midjourney 参考图无法读取，请重新上传图片或使用可公开读取的 HTTPS 图片链接");
+        });
         const url = taskUrl(config, advanced.createPath, origin);
         const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext);
         headers.set("content-type", "application/json");
-        const body = JSON.stringify({ prompt: task.upstreamPrompt || buildImageTaskPrompt(task) });
+        const text = task.upstreamPrompt || buildImageTaskPrompt(task);
+        const body = JSON.stringify({ prompt: references.length ? [...references, text].join(" ") : text });
         const response = await imageSubmissionFetch(config, url, { method: "POST", headers, body, cache: "no-store" });
         return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
     }
