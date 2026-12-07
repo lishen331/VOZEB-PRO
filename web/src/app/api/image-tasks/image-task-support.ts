@@ -258,7 +258,8 @@ export function taskUrl(config: ImageTaskConfig, path: string, origin: string) {
         protocol === "stable-diffusion" ||
         protocol === "yumeng" ||
         protocol === "modelbay-image-task" ||
-        protocol === "tuzi-image-task"
+        protocol === "tuzi-image-task" ||
+        protocol === "tuzi-midjourney"
             ? absoluteApiBaseUrl(config.baseUrl, origin)
             : normalizeApiBaseUrl(config.baseUrl, config.apiFormat, origin);
     return `${apiBase}${path}`;

@@ -24,6 +24,7 @@ const CHANNEL_PROTOCOLS: SystemChannelProtocol[] = [
     "wcapis-seedance",
     "modelbay-image-task",
     "tuzi-image-task",
+    "tuzi-midjourney",
     "tuzi-suno",
     "qwen-tts",
     "stable-diffusion",

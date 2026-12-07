@@ -45,6 +45,15 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
     const advanced = config.advancedConfig;
     const workflow = workflowConfigForTask(task);
     if (!advanced?.createPath || !advanced.resultField || (advanced.protocol === "runninghub" && (!advanced.taskIdField || !advanced.queryPath))) throw new GenerationSubmissionSafeFailure("图片异步协议缺少创建、查询或结果字段");
+    if (advanced.protocol === "tuzi-midjourney") {
+        if (task.kind === "edit" || task.references.length || task.mask) throw new GenerationSubmissionSafeFailure("兔子 Midjourney 当前仅支持文生图，不支持参考图或蒙版编辑");
+        const url = taskUrl(config, advanced.createPath, origin);
+        const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext);
+        headers.set("content-type", "application/json");
+        const body = JSON.stringify({ prompt: task.upstreamPrompt || buildImageTaskPrompt(task) });
+        const response = await imageSubmissionFetch(config, url, { method: "POST", headers, body, cache: "no-store" });
+        return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
+    }
     if (advanced.protocol === "agnes") {
         const references = [...task.references, ...(task.mask ? [task.mask] : [])];
         const images = await Promise.all(references.map((reference, index) => imageReferenceToDataUrl(reference, reference.name || `reference-${index + 1}.png`, origin, cookie)));
@@ -200,9 +209,18 @@ async function parseDeclarativeSubmission(task: ImageTask, response: Response, u
     if (!response.ok) throw imageSubmissionResponseError(response.status, await readFetchError(response, "自定义图片接口调用失败"));
     const data = await parseImageSubmissionJson<ImageApiResponse>(task, response);
     return parseChargedImageResponse(task, response, async () => {
-        if (isProviderResponseFailure(data, advanced.successCodes, advanced.protocol === "wcapis-nano-image")) throw new ImageUpstreamTerminalError(readProviderError(data) || "自定义图片接口返回失败");
+        const midjourney = advanced.protocol === "tuzi-midjourney";
+        if (midjourney) {
+            const code = readProviderString(data, "code", []);
+            if (!code) throw new GenerationSubmissionUncertainError("兔子 Midjourney 缺少提交状态码，创建结果待确认");
+            if (!advanced.successCodes?.includes(code)) {
+                throw new ImageUpstreamTerminalError(readProviderError(data) || readProviderString(data, "description", []) || `兔子 Midjourney 提交失败（${code}）`);
+            }
+        } else if (isProviderResponseFailure(data, advanced.successCodes, advanced.protocol === "wcapis-nano-image")) {
+            throw new ImageUpstreamTerminalError(readProviderError(data) || "自定义图片接口返回失败");
+        }
         const mediaBaseUrl = response.headers.get("x-vozeb-pro-upstream-url") || url;
-        const direct = configuredImageResult(data, mediaBaseUrl, task, usesExplicitImageDetail(task));
+        const direct = !midjourney && configuredImageResult(data, mediaBaseUrl, task, usesExplicitImageDetail(task));
         if (direct) return direct;
         const taskId = readImageTaskId(data, advanced.taskIdField);
         if (!taskId || !advanced.queryPath) throw new GenerationSubmissionUncertainError("自定义图片接口没有返回图片或任务 ID，创建结果待确认");
@@ -257,6 +275,21 @@ export async function pollCustomImageTask(task: ImageTask, taskId: string, media
                 continue;
             }
             const data = (await response.json().catch(() => null)) as ImageApiResponse | null;
+            if (config.advancedConfig?.protocol === "tuzi-midjourney") {
+                const status = readProviderString(data, config.advancedConfig.statusField, []).toUpperCase();
+                if (status === "FAILURE") throw new ImageUpstreamTerminalError(readProviderError(data) || "兔子 Midjourney 生成失败");
+                if (status === "SUCCESS") {
+                    const imageUrl = readProviderString(data, config.advancedConfig.resultField, []);
+                    const resultBaseUrl = response.headers.get("x-vozeb-pro-upstream-url") || mediaBaseUrl || url;
+                    const images = /^https?:\/\//i.test(imageUrl) ? findImageResults({ url: imageUrl }, resultBaseUrl, config) : [];
+                    if (images.length) return { ...images[0], results: images };
+                    throw new ImageQueryContractError("兔子 Midjourney 已成功，但未返回有效的 imageUrl");
+                }
+                // IN_PROGRESS can already carry an imageUrl. Only SUCCESS owns the final image.
+                if (!["NOT_START", "SUBMITTED", "IN_PROGRESS"].includes(status)) throw new ImageQueryContractError("兔子 Midjourney 查询未返回可识别的任务状态");
+                lastError = "";
+                break;
+            }
             const explicitDetail = usesExplicitImageDetail(task);
             if (!data || isProviderResponseFailure(data, successCodes, config.advancedConfig?.protocol === "wcapis-nano-image")) {
                 const error = readProviderError(data) || "自定义图片任务查询失败";
