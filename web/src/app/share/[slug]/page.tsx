@@ -4,6 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { getCurrentUser } from "@/lib/auth/session";
+import { canOpenCreativeAgent } from "@/lib/server/creative-agent-access";
 import { SiteLogo } from "@/components/layout/site-logo";
 import { BackButton } from "@/components/gallery/back-button";
 import { PublicWorkCommunityActions } from "@/components/works/public-work-community-actions";
@@ -94,7 +96,9 @@ export default async function SharePage({ params }: SharePageProps) {
         );
     }
     const contentAssets = work.assets.filter((asset) => asset.role === "content").sort((left, right) => left.sortOrder - right.sortOrder);
-    const createHref = createAgentPromptHref(work.publicPrompt);
+    const user = await getCurrentUser();
+    const canCreate = await canOpenCreativeAgent(user?.id);
+    const createHref = canCreate && work.publicPrompt?.trim() ? createAgentPromptHref(work.publicPrompt) : undefined;
     const base = siteMetadataBase();
     const canonicalUrl = absoluteSiteUrl(`/share/${encodeURIComponent(work.slug)}`, base);
     const cover = work.assets.find((asset) => asset.role === "cover" && asset.mediaType === "image") || work.assets.find((asset) => asset.mediaType === "image");
@@ -142,7 +146,7 @@ export default async function SharePage({ params }: SharePageProps) {
                         </div>
                     </div>
                     <div className="shrink-0">
-                        <WorkGovernanceActions slug={work.slug} createHref={work.publicPrompt ? createHref : undefined} />
+                        <WorkGovernanceActions slug={work.slug} createHref={createHref} />
                     </div>
                 </section>
 
@@ -213,13 +217,15 @@ export default async function SharePage({ params }: SharePageProps) {
                             <div className="mt-0.5 text-xs text-[var(--gm-text-3)]">创作、发布与分享你的作品</div>
                         </div>
                     </div>
-                    <Link
-                        href="/create"
-                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-[var(--gm-text)] px-4 text-sm font-medium text-[var(--gm-text)] transition hover:bg-[var(--gm-surface-light)] hover:text-[var(--gm-inverse-text)]"
-                    >
-                        创建我的作品
-                        <ArrowUpRight className="size-4" />
-                    </Link>
+                    {canCreate ? (
+                        <a
+                            href="/create"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-[var(--gm-text)] px-4 text-sm font-medium text-[var(--gm-text)] transition hover:bg-[var(--gm-surface-light)] hover:text-[var(--gm-inverse-text)]"
+                        >
+                            创建我的作品
+                            <ArrowUpRight className="size-4" />
+                        </a>
+                    ) : null}
                 </footer>
             </div>
         </main>
