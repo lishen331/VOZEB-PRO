@@ -263,7 +263,7 @@ function DramaProjectEditor({ project }: { project: DramaProject }) {
                 projectId: project.id,
                 episodeId: episode.id,
                 shotId: nextEnd.id,
-                estimatedPoints: estimateTaskPoints(config, "image"),
+                estimatedPoints: estimateTaskPoints(imageConfig, "image"),
                 attemptNo: nextEnd.storyboardEndAttempt || 1,
                 clientRequestId: `drama-storyboard-end:${project.id}:${episode.id}:${nextEnd.id}:attempt-${nextEnd.storyboardEndAttempt || 1}`,
             })
@@ -294,7 +294,7 @@ function DramaProjectEditor({ project }: { project: DramaProject }) {
             projectId: project.id,
             episodeId: episode.id,
             shotId: next.id,
-            estimatedPoints: estimateTaskPoints(config, "image"),
+            estimatedPoints: estimateTaskPoints(imageConfig, "image"),
             attemptNo: next.storyboardAttempt || 1,
             clientRequestId: `drama-storyboard:${project.id}:${episode.id}:${next.id}:attempt-${next.storyboardAttempt || 1}`,
         })
