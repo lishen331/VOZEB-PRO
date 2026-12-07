@@ -198,7 +198,7 @@ function videoConfig(protocol: SystemChannelProtocol, baseUrl: string, model: st
 }
 
 async function runImageTask(task: ImageTask, protocol: SystemChannelProtocol) {
-    const declarative = protocol === "agnes" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task";
+    const declarative = protocol === "agnes" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task" || protocol === "tuzi-midjourney";
     const submitted = declarative ? await runCustomImageTask(task, origin, origin, "", protocol !== "stable-diffusion") : await runOpenAiImageTask(task, origin, origin, "", true);
     return submitted.pending ? pollCustomImageTask(task, submitted.pending.id, submitted.pending.mediaBaseUrl, submitted.pending.pollBaseUrl, "") : submitted;
 }
