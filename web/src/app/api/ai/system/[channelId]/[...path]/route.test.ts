@@ -1,3 +1,4 @@
+import { protocolModelConfig } from "@/lib/channel-protocol-registry";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -1007,6 +1008,41 @@ describe("async image task protocols", () => {
         expect(queryResponse).toMatchObject({ upstreamCallId: queryRequest.upstreamCallId, state: "completed", upstreamResultUrls: '["https://media.example/result.png"]' });
         expect(queryRequest.upstreamCallId).not.toBe(submitRequest.upstreamCallId);
         expect(JSON.stringify(events)).not.toContain("private-signature");
+    });
+
+    it("forwards native Midjourney submit/query with model-level routing and bills only the authorized submit", async () => {
+        const model = "mj_imagine";
+        mocks.taskAccess.mockResolvedValue(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        mocks.getAuthSettings.mockResolvedValue({
+            generationPointMultipliers: {},
+            logicalModels: [logicalModel("tuzi-mj", "image", model)],
+            systemChannels: [
+                {
+                    ...channel("channel-one", "https://fixture.invalid", model, "tuzi-image-task", "/mj/submit/imagine", "/mj/task/:task_id/fetch"),
+                    advancedConfig: { protocol: "newapi", modelConfigs: { [model]: protocolModelConfig("tuzi-midjourney", "image", model) } },
+                },
+            ],
+        });
+        const accepted = { code: 1, description: "accepted", result: "task_mj" };
+        const preview = { status: "IN_PROGRESS", imageUrl: "https://fixture.invalid/preview.png" };
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(accepted)).mockResolvedValueOnce(Response.json(preview));
+        const headers = { "content-type": "application/json", ...systemModelHeaders("tuzi-mj", model) };
+        const body = { prompt: "fixture prompt" };
+        const create = await POST(new Request("http://localhost/api/ai/system/channel-one/mj/submit/imagine", { method: "POST", headers, body: JSON.stringify(body) }), {
+            params: Promise.resolve({ channelId: "channel-one", path: ["mj", "submit", "imagine"] }),
+        });
+        const poll = () =>
+            GET(new Request("http://localhost/api/ai/system/channel-one/mj/task/task_mj/fetch", { headers }), {
+                params: Promise.resolve({ channelId: "channel-one", path: ["mj", "task", "task_mj", "fetch"] }),
+            });
+        expect(await create.json()).toEqual(accepted);
+        expect(await (await poll()).json()).toEqual(preview);
+        expect((await poll()).status).toBe(404);
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://fixture.invalid/mj/submit/imagine", "https://fixture.invalid/mj/task/task_mj/fetch"]);
+        expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0]?.[1]?.body as ArrayBuffer))).toEqual(body);
+        expect(mocks.taskAccess).toHaveBeenCalledWith({ userId: "user-one", capability: "image", channelId: "channel-one", upstreamModel: model, upstreamTaskId: "task_mj" });
+        expect(mocks.consumeUserPoints).toHaveBeenCalledExactlyOnceWith("user-one", "tuzi-mj", 1, "image", expect.any(String), expect.any(String));
+        expect(mocks.refundUserPoints).not.toHaveBeenCalled();
     });
 
     it("bills Tuzi /v1/videos async images as image usage", async () => {
