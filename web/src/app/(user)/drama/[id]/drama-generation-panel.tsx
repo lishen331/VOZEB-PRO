@@ -1,5 +1,7 @@
 "use client";
 
+import { formatCreditAmount } from "@/constant/credits";
+
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { Progress } from "@/components/gamma-ui/gamma-ant-display";
@@ -270,7 +272,7 @@ export function DramaGenerationPanel({ project, episode, onStageChange, onOpenAs
                         ? [
                               { label: "镜头", value: `${readiness.completedVideoCount}/${readiness.totalShots}` },
                               { label: "配音", value: readiness.voiceoverShotIds.length ? `${readiness.completedAudioCount}/${readiness.voiceoverShotIds.length}` : "无需" },
-                              { label: "预计", value: `${estimateEpisodePoints(config, project, episode.shots)} 积分` },
+                              { label: "预计", value: `${formatCreditAmount(estimateEpisodePoints(config, project, episode.shots))} 积分` },
                               { label: "实际", value: `${costSummary?.actualPoints || 0} 积分` },
                               { label: "任务", value: costSummary?.taskCount || 0 },
                           ]

@@ -47,6 +47,38 @@ describe("declarative image request size", () => {
         expect(new Headers(init.headers).get("content-type")).toContain("application/json");
         expect(JSON.parse(String(init.body))).toEqual({ model: task.config.model, prompt: task.prompt, size: "2K", ratio: "16:9", image: task.references.map((reference) => reference.dataUrl) });
     });
+    it("forwards explicit GPT Image 2 quality to the production unified gateway when its template lacks quality", async () => {
+        mocks.fetchInternalApi.mockResolvedValueOnce(Response.json({ data: { taskId: "blue-task", status: "RUNNING" } }));
+        const task = {
+            id: "blue-image",
+            userId: "fixture-user",
+            kind: "generation",
+            source: "canvas",
+            prompt: "fixture",
+            references: [],
+            config: {
+                baseUrl: "/api/ai/system/blue-cloud",
+                apiKey: "system",
+                apiFormat: "openai",
+                model: "gpt-image-2",
+                quality: "high",
+                size: "1024x1536",
+                advancedConfig: {
+                    ...emptyAdvancedConfig(),
+                    protocol: "custom",
+                    createPath: "/aiservice/images/tasks/submit",
+                    queryPath: "/aiservice/images/tasks/detail",
+                    resultField: "data.urls",
+                    taskIdField: "data.taskId",
+                    statusField: "data.status",
+                    requestTemplate: '{"model":"{{model}}","prompt":"{{prompt}}","size":"{{size}}"}',
+                },
+            },
+        } as unknown as ImageTask;
+        await expect(runCustomImageTask(task, "http://fixture", "https://app.fixture", "", true)).resolves.toMatchObject({ pending: { id: "blue-task" } });
+        const init = mocks.fetchInternalApi.mock.calls[0]?.[1] as RequestInit;
+        expect(JSON.parse(String(init.body))).toMatchObject({ model: "gpt-image-2", size: "1024x1536", quality: "high" });
+    });
     it("preserves the RunningHub task ID field through sanitization before submission", async () => {
         const advancedConfig = sanitizeAdvancedConfig({ ...emptyAdvancedConfig(), protocol: "runninghub", createPath: "/create", queryPath: "/query", taskIdField: "data.taskId", resultField: "data.results", statusField: "data.status" });
         expect(advancedConfig).toMatchObject({ taskIdField: "data.taskId" });
