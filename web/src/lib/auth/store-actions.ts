@@ -700,7 +700,7 @@ export function legacyPointUsageKindFromModel(model: string): PointUsageKind {
     return "api";
 }
 
-export async function consumeUserPoints(userId: string, model: string, amount = 1, usageKind: PointUsageKind = "api", idempotencyKey?: string, requestFingerprint?: string) {
+export async function consumeUserPoints(userId: string, model: string, amount = 1, usageKind: PointUsageKind = "api", idempotencyKey?: string, requestFingerprint?: string, pricing?: { fixedCost: number }) {
     const normalizedModel = model.trim();
     const db = isPostgresDatabaseEnabled() ? null : await readAuthDb();
     const user = db?.users.find((item) => item.id === userId);
@@ -708,7 +708,7 @@ export async function consumeUserPoints(userId: string, model: string, amount = 
     const settings = db ? db.settings : await getAuthSettings();
     const multiplier = resolveModelPointCost(settings.modelPointCosts, normalizedModel, settings.logicalModels);
     const units = Math.min(1000, normalizePointAmount(amount, 1));
-    const cost = normalizePointAmount(units * multiplier, 0);
+    const cost = normalizePointAmount(pricing?.fixedCost ?? units * multiplier, 0);
     const operationKey = idempotencyKey?.trim() || `points-consume:${randomUUID()}`;
     const result = await consumePoints({
         userId,
@@ -724,7 +724,7 @@ export async function consumeUserPoints(userId: string, model: string, amount = 
         model: normalizedModel,
         units,
         multiplier,
-        cost,
+        cost: pricing ? Math.abs(result.record.amount) : cost,
         remaining: result.snapshot.totalPoints,
         permanentRemaining: result.snapshot.permanentPoints,
         dailyRemaining: result.snapshot.dailyPoints,
