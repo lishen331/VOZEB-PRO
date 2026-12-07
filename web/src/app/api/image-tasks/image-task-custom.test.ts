@@ -14,7 +14,8 @@ import type { ImageTask } from "@/lib/server/image-task-store";
 import { readVerifiedSystemAiBusinessRequestId } from "@/lib/server/system-ai-billing";
 import { runCustomImageTask, pollCustomImageTask, resolveDeclarativeImageSize } from "./image-task-custom";
 
-import { sanitizeAdvancedConfig } from "./image-task-support";
+import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
+import { ImageQueryContractError, ImageUpstreamTerminalError, sanitizeAdvancedConfig } from "./image-task-support";
 
 describe("declarative image request size", () => {
     beforeEach(() => vi.clearAllMocks());
@@ -365,4 +366,74 @@ it("sends no auto image parameters and polls a WCAPIS Nano task using its origin
     if (!result.pending) throw new Error("Missing pending task");
     await expect(pollCustomImageTask(task, result.pending.id, result.pending.mediaBaseUrl, result.pending.pollBaseUrl, "", true)).resolves.toMatchObject({ remoteUrl: "https://fixture.invalid/result.png" });
     expect(mocks.fetchInternalApi.mock.calls[1][0]).toContain("/v1/videos/wc%2Fnano");
+});
+
+it.each([1, 22])("submits Tuzi Midjourney code %s and only delivers the terminal image", async (code) => {
+    const imageUrl = "https://fixture.invalid/final";
+    const previewUrl = "https://fixture.invalid/preview.png";
+    const responses = [
+        { code, result: "0741798445574458", description: "accepted" },
+        { status: "NOT_START" },
+        { status: "SUBMITTED" },
+        { status: "IN_PROGRESS", imageUrl: previewUrl },
+        { status: "SUCCESS", imageUrl },
+        { status: "FAILURE", imageUrl: previewUrl, failReason: "Rejected by Midjourney" },
+        { status: "SUCCESS", previewUrl },
+        { imageUrl: previewUrl },
+        { code: 23, description: "Queue is full", result: "not-an-accepted-task" },
+        { code: 1, imageUrl: previewUrl },
+        { result: "unknown-submission" },
+    ];
+    const received: Array<{ method?: string; path?: string; body: string }> = [];
+    const server = createServer(async (request, response) => {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        received.push({ method: request.method, path: request.url, body });
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify(responses.shift()));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    mocks.fetchInternalApi.mockImplementation((url, init) => fetch(url, init));
+    try {
+        const task = {
+            id: "local-mj",
+            userId: "fixture-user",
+            kind: "generation",
+            source: "canvas",
+            prompt: "雨夜街景 --ar 16:9",
+            references: [],
+            config: {
+                baseUrl: "/api/ai/system/fixture-channel",
+                apiKey: "fixture",
+                apiFormat: "openai",
+                model: "mj_imagine",
+                size: "16:9",
+                quality: "high",
+                advancedConfig: sanitizeAdvancedConfig({ ...emptyAdvancedConfig(), ...protocolModelConfig("tuzi-midjourney", "image") }),
+            },
+        } as unknown as ImageTask;
+        const result = await runCustomImageTask(task, origin, origin, "", true);
+        expect(result.pending?.id).toBe("0741798445574458");
+        const pending = result.pending!;
+        const poll = () => pollCustomImageTask(task, pending.id, pending.mediaBaseUrl, pending.pollBaseUrl, "", true);
+        for (let index = 0; index < 3; index += 1) await expect(poll()).resolves.toEqual({ dataUrl: "", pending });
+        await expect(poll()).resolves.toMatchObject({ remoteUrl: imageUrl, results: [{ remoteUrl: imageUrl }] });
+        await expect(poll()).rejects.toMatchObject({ constructor: ImageUpstreamTerminalError, message: "Rejected by Midjourney" });
+        await expect(poll()).rejects.toBeInstanceOf(ImageQueryContractError);
+        await expect(poll()).rejects.toBeInstanceOf(ImageQueryContractError);
+        expect(received[0]).toEqual({ method: "POST", path: "/api/ai/system/fixture-channel/mj/submit/imagine", body: JSON.stringify({ prompt: task.prompt }) });
+        expect(received.slice(1)).toEqual(Array(7).fill({ method: "GET", path: `/api/ai/system/fixture-channel/mj/task/${pending.id}/fetch`, body: "" }));
+        await expect(runCustomImageTask({ ...task, references: [{ dataUrl: "data:image/png;base64,aGVsbG8=" }] }, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
+        expect(received).toHaveLength(8);
+        await expect(runCustomImageTask(task, origin, origin, "", true)).rejects.toThrow("Queue is full");
+        await expect(runCustomImageTask(task, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionUncertainError);
+        await expect(runCustomImageTask(task, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionUncertainError);
+        expect(received).toHaveLength(11);
+    } finally {
+        mocks.fetchInternalApi.mockReset();
+        server.close();
+        await once(server, "close");
+    }
 });

@@ -913,6 +913,7 @@ function targetUrl(baseUrl: string, apiFormat: "openai" | "gemini", path: string
         protocol === "wcapis-seedance" ||
         protocol === "modelbay-image-task" ||
         protocol === "tuzi-image-task" ||
+        protocol === "tuzi-midjourney" ||
         protocol === "tuzi-suno" ||
         protocol === "qwen-tts" ||
         protocol === "volcengine-video" ||

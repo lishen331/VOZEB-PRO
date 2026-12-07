@@ -42,6 +42,7 @@ describe("channel protocol registry", () => {
             "mohui-seedance",
             "modelbay-image-task",
             "tuzi-image-task",
+            "tuzi-midjourney",
             "tuzi-suno",
             "qwen-tts",
             "stable-diffusion",
