@@ -3,7 +3,7 @@ import type { ImageTask } from "@/lib/server/image-task-store";
 import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 import { buildProviderQueryRequest, buildProviderRequest, isProviderResponseFailure, readProviderError, readProviderString, readProviderValue } from "@/lib/server/provider-task-config";
 import { wcapisImageOptions } from "./wcapis-image-request";
-import { imagePixelTier, requestedImageResolution } from "@/lib/image-generation-params";
+import { imagePixelTier, imageQualityBillingKey, requestedImageResolution } from "@/lib/image-generation-params";
 import { buildYumengImageRequest, resolveYumengImageResolution } from "@/lib/yumeng-model-center";
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
 
@@ -140,6 +140,18 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
         : advanced.protocol === "yumeng"
           ? buildYumengImageRequest({ model: config.model, prompt: values.prompt, images, aspectRatio: values.aspect_ratio, resolution: values.resolution, size })
           : buildProviderRequest(requestTemplate, values, values);
+    if (
+        !workflow &&
+        advanced.protocol === "custom" &&
+        config.executionProfile !== "open-source-practice" &&
+        config.baseUrl.startsWith("/api/ai/system/") &&
+        config.model === "gpt-image-2" &&
+        path === "/aiservice/images/tasks/submit" &&
+        payload.quality == null
+    ) {
+        const quality = imageQualityBillingKey(config.quality);
+        if (quality === "low" || quality === "medium" || quality === "high") payload.quality = quality;
+    }
     if (!workflow && advanced.protocol === "custom" && !size && /^qwen-image-2\.1-(?:pro|turbo)$/.test(config.model) && /^\/(?:api\/v1\/)?services\/aigc\/multimodal-generation\/generation$/.test(path)) {
         omitDashScopeAutoSize(payload, requestTemplate);
     }
