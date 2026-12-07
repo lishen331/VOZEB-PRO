@@ -139,7 +139,7 @@ Agent Run 的状态与任务数组继续保存在 `generation_tasks.payload`，�
 
 - `vozeb_pro_schools`：学校租户根，主键为 `id`；`(status, updated_at DESC)` 支持平台按状态分页。成员、邀请码、班级和课程分配等租户子记录使用级联外键；已承接商单使用默认限制外键，不会随学校静默删除。
 - `vozeb_pro_school_memberships`：账号与学校的唯一成员关系，外键连接 `schools` 与 `users`；`UNIQUE (user_id)` 保证一个账号只能属于一所学校，`UNIQUE (school_id, id)` 为后续同租户复合外键提供目标。`is_protected_manager` 标记每校首位学校管理员，禁止降级、停用或删除，并同步至 RBAC 绑定保护标记。`(school_id, status, updated_at DESC)` 与 `(school_id, role, updated_at DESC)` 支持本校成员定向筛选。
-- `vozeb_pro_school_points_batches`：平台管理员按所选学校创建的个人永久积分批次，记录学校名称、操作人、范围、每人变更值、原因、排除人数及确认和完成时间。已确认批次按学校和时间分页，Worker 只认领尚未完成的已确认批次。
+- `vozeb_pro_school_points_batches`：平台管理员按所选学校创建的个人永久积分批次，记录学校名称、操作人、范围、每人变更值、原因、排除人数及确认和完成时间。金额为 NULL 表示清零，沿用同一批次和流水，执行时在钱包事务内锁定并扣除实际个人永久积分余额。旧表幂等解除金额的非空约束，原有正负金额语义保持。已确认批次按学校和时间分页，Worker 只认领尚未完成的已确认批次。
 - `vozeb_pro_school_points_batch_items`：确认前冻结的学校成员与账号快照，主键为 `(batch_id, user_id)`。另存预览余额、预估异常、执行状态、变更前后余额、失败原因、处理时间和唯一流水号。Worker 在同一个事务写入积分流水和成功明细，继承钱包的幂等规则。两张表由已有 Schema 初始化事务创建和建立索引，升级无需改写原余额或流水。
 - `vozeb_pro_school_invite_codes`：老师/学生邀请码只保存摘要；`UNIQUE (school_id, role)` 保证每校每种身份只有一条当前记录，`UNIQUE (code_digest)` 防止跨校摘要冲突，学校状态时间索引用于定向读取和轮换。
 - `vozeb_pro_school_classes`：本校班级，`UNIQUE (school_id, id)` 支持同租户复合引用，`(school_id, status, updated_at DESC)` 支持学校后台分页。

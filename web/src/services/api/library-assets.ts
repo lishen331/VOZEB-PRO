@@ -8,8 +8,9 @@ export function listLibraryAssets() {
 
 export type LibraryAssetPage = { assets: Asset[]; total: number; page: number; pageSize: number; categories?: string[] };
 
-export function listLibraryAssetPage(input: { page: number; pageSize: number; kind?: Asset["kind"]; keyword?: string; category?: string; dramaAssetType?: DramaLibraryAssetType }, signal?: AbortSignal) {
+export function listLibraryAssetPage(input: { page: number; pageSize: number; view?: "my-assets"; kind?: Asset["kind"]; keyword?: string; category?: string; dramaAssetType?: DramaLibraryAssetType }, signal?: AbortSignal) {
     const query = new URLSearchParams({ page: String(input.page), pageSize: String(input.pageSize) });
+    if (input.view) query.set("view", input.view);
     if (input.kind) query.set("kind", input.kind);
     if (input.keyword?.trim()) query.set("keyword", input.keyword.trim());
     if (input.category?.trim()) query.set("category", input.category.trim());

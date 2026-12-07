@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-07，`develop` 分支。当前源码包含 80 个 `page.tsx` 页面入口、456 个 API Route 文件和 151 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-07，`codex/accepted-school-points-prompt-assets` 分支。当前源码包含 80 个 `page.tsx` 页面入口、456 个 API Route 文件和 151 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -279,7 +279,7 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 图像/视频/音频/文本 | `/image`、`/video` | `/*-tasks`、`/video-generation-tasks` | 各类型 config/runtime/store/refund | 积分、Worker、模型、媒体 | 创建、轮询、取消、退款 |
 | Canvas | `/canvas` | `/api/canvas` | Canvas Project Service/Store | `canvas_projects` | 普通画布 CRUD、所有权、短剧专属画布隔离 |
 | 短剧 | `/drama`、`/drama-lab`、`/drama-canvas/[id]` | `/api/drama`、`/api/drama-lab` | Drama Project、Episode Canvas、Analysis、Render、Jianying | `drama_projects`、按集隔离的 `canvas_projects`、FFmpeg、生成任务 | 分析、版本、一集一画布、剧集切换、渲染、导出 |
-| 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
+| 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 我的素材按账号和类型分页，文本仅展示公共提示词收藏；上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
 | 提示词 | `/prompts`、`/my-prompts`、`/admin?section=prompts` | `/api/prompts`、`/api/my-prompts`、`/api/admin/prompts/[id]` | Prompt Store、Prompts Repository | PostgreSQL | 公共列表仅显示已上架内容，后台可编辑、下架和恢复上架；详情显示缩略图，点击通过 `/api/public/prompt-images?format=original` 查看图库原件 |
 | 作品与社区 | `/works`、`/gallery`、分享页 | `/api/works`、`/api/public`、`/api/community` | Publication/Governance/Community | 作品版本、互动、媒体授权 | 发布、审核、互动、匿名读取 |
 | 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | 新版十列 CSV 支持官方和模拟用户混合导入，共用作者名；模板说明随文件提供，按文件名关联媒体并幂等创建草稿；选中并确认后发布指定版本 |
@@ -290,7 +290,7 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 批量下架与删除已下架作品 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/[id]/take-down`、`/api/admin/works/[id]` | Work Publication | 作品、版本、审核与互动 | 按当前页勾选，分别确认下架或永久删除；逐项校验确认时的状态并反馈成功与失败 |
 | 计费与增长 | `/billing` | `/api/billing`、`/api/cdk`、`/api/referrals` | Billing/Coupon/Promotion/Referral | 支付上游、积分事务 | 下单、回调、退款、幂等 |
 | 管理后台 | `/admin`（上游配置 / RunningHub 工作流） | `/api/admin`、`/api/admin/runninghub/workflows` | RunningHub Workflow Service/Test Service、各管理 Service | 渠道配置、generation_tasks、审计日志、RunningHub | 渠道只存凭据且固定无限练习用途；工作流按 workflowCode 直连；启用硬门槛（JSON + 映射 + 当前指纹测试成功 + 渠道启用）；独立测试 origin、敏感字段脱敏 |
-| 按学校范围调账 | `/admin?section=schools` | `/api/admin/schools/[id]/points-batches`、`/api/maintenance/school-points-batches/run` | School Points Batch Service、School Points Batch Repository、Points Wallet Service | `school_points_batches`、`school_points_batch_items`、`point_records` | 预览固定名单，平台管理员确认后发出入队通知。学校积分 Worker 通过 `?wait=1` 空闲等待，有积压时连续取单并逐账号提交，钱包与明细同事务 |
+| 按学校范围调账 | `/admin?section=schools` | `/api/admin/schools/[id]/points-batches`、`/api/maintenance/school-points-batches/run` | School Points Batch Service、School Points Batch Repository、Points Wallet Service | `school_points_batches`、`school_points_batch_items`、`point_records` | 预览固定名单，支持增加、扣减和按执行时个人永久积分余额清零。平台管理员确认后发出入队通知。学校积分 Worker 通过 `?wait=1` 空闲等待，有积压时连续取单并逐账号提交，钱包与明细同事务 |
 | 学校成员积分 | `/admin?section=schools` | `/api/admin/schools/[id]/members`、`/api/admin/schools/[id]/members/[membershipId]/points-adjustments` | Admin School Member Points Service、Points Wallet Service | 成员、个人永久积分流水、审计日志 | 产教运营和财务管理双权限；批量调账事务、学校归属校验和请求幂等 |
 | 后台维护 | 无用户页面 | `/api/maintenance` | Recovery、Refund、Lifecycle | Worker/维护 Token | 未授权拒绝、领取幂等、心跳 |
 | 上游代理 | 创作页面间接使用 | `/api/ai/system`、`/api/generation-webhooks` | Channel Router、Proxy Policy | 模型渠道、Webhook | SSRF、凭据隔离、签名 |

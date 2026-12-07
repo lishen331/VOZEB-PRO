@@ -20,11 +20,16 @@ async function authorize(actorId: string) {
 
 export async function createSchoolPointsPreview(actorId: string, schoolId: string, input: SchoolPointsBatchInput) {
     const actor = await authorize(actorId);
-    const { scope, operation, amount } = input;
+    const { scope, operation } = input;
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     if (scope !== "all" && scope !== "teacher" && scope !== "student" && scope !== "selected") throw new SchoolServiceError(400, "请选择有效的账号范围");
-    if (operation !== "credit" && operation !== "debit") throw new SchoolServiceError(400, "积分操作类型无效");
-    if (typeof amount !== "number" || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(amount)) || amount <= 0 || amount > MAX_POINT_AMOUNT) throw new SchoolServiceError(400, "请输入有效积分，每人最多两位小数且不超过积分上限");
+    if (operation !== "credit" && operation !== "debit" && operation !== "reset") throw new SchoolServiceError(400, "积分操作类型无效");
+    let amount: number | null = null;
+    if (input.operation !== "reset") {
+        const value = input.amount;
+        if (typeof value !== "number" || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(value)) || value <= 0 || value > MAX_POINT_AMOUNT) throw new SchoolServiceError(400, "请输入有效积分，每人最多两位小数且不超过积分上限");
+        amount = operation === "credit" ? value : -value;
+    }
     if (!reason) throw new SchoolServiceError(400, "请填写调账原因");
     let membershipIds: string[] | undefined;
     if (scope === "selected") {
@@ -44,7 +49,7 @@ export async function createSchoolPointsPreview(actorId: string, schoolId: strin
             actorId,
             actorName: actor.username,
             scope,
-            amount: operation === "credit" ? amount : -amount,
+            amount,
             reason,
             membershipIds,
             maximum: MAX_POINT_AMOUNT,
@@ -147,7 +152,8 @@ export async function runSchoolPointsBatch(limit: number) {
             const member = await repository.currentTarget(batch.school_id, item.membership_id, item.user_id);
             const before = Number(member?.points_balance ?? 0);
             const requestedAmount = Number(batch.amount);
-            const amount = requestedAmount < 0 ? -Math.min(-requestedAmount, Math.max(0, before)) : requestedAmount;
+            const available = Math.max(0, before);
+            const amount = batch.amount === null ? -available : requestedAmount < 0 ? -Math.min(-requestedAmount, available) : requestedAmount;
             const next = Number((before + amount).toFixed(2));
             const failure = !member
                 ? "已离校或学校成员已变更"
@@ -157,9 +163,11 @@ export async function runSchoolPointsBatch(limit: number) {
                     ? "成员身份或平台账号已停用"
                     : (batch.scope === "teacher" || batch.scope === "student") && batch.scope !== member.role
                       ? "成员角色已变化"
-                      : next > MAX_POINT_AMOUNT
-                        ? "个人永久积分超出上限"
-                        : "";
+                      : batch.amount === null && before < 0
+                        ? "个人永久积分余额为负数"
+                        : next > MAX_POINT_AMOUNT || Math.abs(amount) > MAX_POINT_AMOUNT
+                          ? "个人永久积分超出上限"
+                          : "";
             if (failure) {
                 await repository.finish(batch.id, item.user_id, { failure, before: member ? before : undefined });
                 return true;
