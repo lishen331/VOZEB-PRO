@@ -425,7 +425,7 @@ it.each([1, 22])("submits Tuzi Midjourney code %s and only delivers the terminal
         await expect(poll()).rejects.toBeInstanceOf(ImageQueryContractError);
         expect(received[0]).toEqual({ method: "POST", path: "/api/ai/system/fixture-channel/mj/submit/imagine", body: JSON.stringify({ prompt: task.prompt }) });
         expect(received.slice(1)).toEqual(Array(7).fill({ method: "GET", path: `/api/ai/system/fixture-channel/mj/task/${pending.id}/fetch`, body: "" }));
-        await expect(runCustomImageTask({ ...task, references: [{ dataUrl: "data:image/png;base64,aGVsbG8=" }] }, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
+        await expect(runCustomImageTask({ ...task, kind: "edit", mask: { dataUrl: "data:image/png;base64,aGVsbG8=" } }, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
         expect(received).toHaveLength(8);
         await expect(runCustomImageTask(task, origin, origin, "", true)).rejects.toThrow("Queue is full");
         await expect(runCustomImageTask(task, origin, origin, "", true)).rejects.toBeInstanceOf(GenerationSubmissionUncertainError);
@@ -436,4 +436,31 @@ it.each([1, 22])("submits Tuzi Midjourney code %s and only delivers the terminal
         server.close();
         await once(server, "close");
     }
+});
+
+it("submits ordered Midjourney Image Prompt URLs without adding undocumented JSON fields", async () => {
+    mocks.fetchInternalApi.mockReset().mockResolvedValueOnce(Response.json({ code: 1, result: "mj-reference-task" }));
+    const task = {
+        id: "local-mj-reference",
+        userId: "fixture-user",
+        kind: "edit",
+        source: "canvas",
+        prompt: "Add an umbrella --ar 16:9",
+        references: [{ url: "https://cdn.example.com/first image.png" }, { url: "https://cdn.example.com/second.png?fixture=signed" }],
+        config: {
+            baseUrl: "/api/ai/system/fixture-channel",
+            apiKey: "fixture",
+            apiFormat: "openai",
+            model: "mj_imagine",
+            advancedConfig: sanitizeAdvancedConfig({ ...emptyAdvancedConfig(), ...protocolModelConfig("tuzi-midjourney", "image") }),
+        },
+    } as unknown as ImageTask;
+    const submit = (input: ImageTask) => runCustomImageTask(input, "http://localhost", "https://app.fixture.invalid", "", true);
+    await expect(submit(task)).resolves.toMatchObject({ pending: { id: "mj-reference-task" } });
+    const [url, init] = mocks.fetchInternalApi.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost/api/ai/system/fixture-channel/mj/submit/imagine");
+    expect(JSON.parse(String(init.body))).toEqual({ prompt: "https://cdn.example.com/first%20image.png https://cdn.example.com/second.png?fixture=signed Add an umbrella --ar 16:9" });
+    await expect(submit({ ...task, references: [{ dataUrl: "", url: "http://127.0.0.1/private.png" }] })).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
+    await expect(submit({ ...task, references: [{ dataUrl: "", url: "https://user:pass@cdn.example.com/private.png" }] })).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
+    expect(mocks.fetchInternalApi).toHaveBeenCalledTimes(1);
 });
