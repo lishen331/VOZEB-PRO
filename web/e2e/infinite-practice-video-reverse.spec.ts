@@ -39,7 +39,7 @@ test("视频反推上传、逐镜定位、复制与刷新恢复", async ({ brows
     const configured = await admin.patch("/api/admin/settings", {
         data: {
             settingsRevision: before.settingsRevision,
-            systemChannels: [...before.settings.systemChannels.map((existing) => ({ ...existing, practiceEnabled: false })), channel],
+            systemChannels: [...before.settings.systemChannels.map((existing) => (existing.advancedConfig?.protocol === "runninghub" ? existing : { ...existing, practiceEnabled: false })), channel],
             logicalModels: [...before.settings.logicalModels, { id: model, name: model, capability: "text", enabled: true, bindings: [{ id: model, channelId: model, upstreamModel: model, enabled: true, priority: 1 }] }],
         },
     });

@@ -120,7 +120,7 @@ test("练习视觉与蒙版工具通过独立模型发到本地夹具", async ({
         ...source!,
         id,
         name: "E2E 练习工具专用",
-        apiKey: "e2e-standalone-tools-fixture",
+        apiKey: "e2e-standalone-routing-fixture",
         enabled: false,
         practiceEnabled: true,
         purpose: "open-source-practice",
@@ -130,13 +130,12 @@ test("练习视觉与蒙版工具通过独立模型发到本地夹具", async ({
     const settingsPatch = await admin.patch("/api/admin/settings", {
         data: {
             settingsRevision: before.settingsRevision,
-            systemChannels: [...before.settings.systemChannels, channel],
+            systemChannels: [...before.settings.systemChannels.map((existing) => (existing.advancedConfig?.protocol === "runninghub" ? existing : { ...existing, practiceEnabled: false })), channel],
             logicalModels: [
                 ...before.settings.logicalModels,
                 { id: vision, name: vision, capability: "text", enabled: true, bindings: [{ id: `${id}-text`, channelId: id, upstreamModel: textUpstream, enabled: true, priority: 1, capabilityProfile: { supportsImageInput: true } }] },
                 { id: edit, name: edit, capability: "image", enabled: true, bindings: [{ id: `${id}-image`, channelId: id, upstreamModel: imageUpstream, enabled: true, priority: 1 }] },
             ],
-            practiceDefaultModels: { visionModel: vision, imageModel: edit },
         },
     });
     expect(settingsPatch.ok(), await settingsPatch.text()).toBe(true);
@@ -167,7 +166,7 @@ test("练习视觉与蒙版工具通过独立模型发到本地夹具", async ({
                 expect(result.status, JSON.stringify(result)).toBe("success");
             }
             const fixture = await protocolFixtureState(admin);
-            const requests = fixture.requests.filter((item: { authorization: string }) => item.authorization === "Bearer e2e-standalone-tools-fixture");
+            const requests = fixture.requests.filter((item: { authorization: string }) => item.authorization === "Bearer e2e-standalone-routing-fixture");
             expect(requests.some((item: { path: string }) => item.path.endsWith("/chat/completions"))).toBe(true);
             expect(requests.filter((item: { path: string; contentType: string }) => item.path.endsWith("/images/edits") && item.contentType.startsWith("multipart/form-data"))).toHaveLength(2);
         } finally {
@@ -176,7 +175,7 @@ test("练习视觉与蒙版工具通过独立模型发到本地夹具", async ({
     } finally {
         const latest = (await (await admin.get("/api/admin/settings")).json()) as { settingsRevision: number };
         const restored = await admin.patch("/api/admin/settings", {
-            data: { settingsRevision: latest.settingsRevision, systemChannels: before.settings.systemChannels, logicalModels: before.settings.logicalModels, practiceDefaultModels: before.settings.practiceDefaultModels },
+            data: { settingsRevision: latest.settingsRevision, systemChannels: before.settings.systemChannels, logicalModels: before.settings.logicalModels },
         });
         expect(restored.ok(), await restored.text()).toBe(true);
     }

@@ -313,6 +313,8 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
 });
 
 test("模拟用户自填昵称按发布版本生效且公开页面无身份标签", async ({ page, request }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
     const title = `身份测试-${randomUUID().slice(0, 8)}`;
     const api = "/api/admin/works";
     const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#768eb4" } })
@@ -373,7 +375,10 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     await editor.getByRole("button", { name: "发布更新", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "发布更新？" });
     await expect(confirmation).toContainText("模拟用户");
+    const publishing = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `${api}/${work.id}/publish`);
     await confirmation.getByRole("button", { name: "发布更新", exact: true }).click();
+    const published = await publishing;
+    expect(published.ok(), await published.text()).toBe(true);
     await expect(editor).toBeHidden();
 
     await page.goto(gallery);
@@ -390,6 +395,7 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     await expect(shareInfo.getByText("山海造物", { exact: true })).toBeVisible();
     await expect(shareInfo.getByText(/^(平台示例|官方)$/)).toHaveCount(0);
     await expect(shareInfo.getByRole("link", { name: /山海造物/ })).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
 });
 
 test("从作品列表删除官方草稿，并保留媒体与分批发布选择规则", async ({ page, request }) => {
