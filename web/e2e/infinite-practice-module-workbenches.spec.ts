@@ -32,7 +32,7 @@ test("学校成员使用六个独立的无限练习工作台", async ({ browser,
             const entry = rolePage.locator("[data-practice-single-entry]");
             await expect(entry).toHaveCount(1);
             await expect(entry).toContainText("单项练习");
-            await expect(entry).toContainText("7 类练习");
+            await expect(entry).toContainText("8 类练习");
             const overflow = await rolePage.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
             expect(overflow.width).toBeLessThanOrEqual(overflow.viewport);
 
