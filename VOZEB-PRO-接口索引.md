@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-12-08。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **454** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-08。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **459** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -480,6 +480,16 @@
 | GET | `/api/notifications/interactions` | 用户 | [route.ts](web/src/app/api/notifications/interactions/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 通知 / 互动通知：查询 |
 | POST | `/api/notifications/interactions/[id]/read` | 用户 | [route.ts](web/src/app/api/notifications/interactions/[id]/read/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 通知 / 互动通知 / 单项 / 已读：提交/执行 |
 | POST | `/api/notifications/interactions/read-all` | 用户 | [route.ts](web/src/app/api/notifications/interactions/read-all/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 通知 / 互动通知 / 全部已读：提交/执行 |
+
+### `oidc`（5）
+
+| 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
+| --- | --- | --- | --- | --- | --- | --- |
+| GET | `/.well-known/openid-configuration` | 公开 | [route.ts](web/src/app/api/oidc/configuration/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 发现文档：查询（由 `next.config.ts` 重写到 `/api/oidc/configuration`） |
+| GET | `/.well-known/jwks.json` | 公开 | [route.ts](web/src/app/api/oidc/jwks/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 公钥集合：查询（由 `next.config.ts` 重写到 `/api/oidc/jwks`） |
+| GET | `/api/oidc/authorize` | 用户 | [route.ts](web/src/app/api/oidc/authorize/route.ts) | [session](web/src/lib/auth/session.ts)<br>[login-navigation](web/src/lib/login-navigation.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts) | PostgreSQL、Session Cookie | OIDC / 授权端点：查询，未登录先回登录页 |
+| POST | `/api/oidc/token` | 公开 | [route.ts](web/src/app/api/oidc/token/route.ts) | [oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、客户端密钥 | OIDC / 令牌端点：提交/执行，校验 PKCE 后签发 id_token |
+| GET | `/api/oidc/userinfo` | 公开 | [route.ts](web/src/app/api/oidc/userinfo/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | Bearer 令牌 | OIDC / 用户信息：查询 |
 
 ### `one-click-film`（45）
 

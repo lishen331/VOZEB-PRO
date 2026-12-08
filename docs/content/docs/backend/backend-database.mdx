@@ -48,6 +48,7 @@ Schema 初始化在同一个事务中执行，并对已存在的业务表采用�
 - `vozeb_pro_entitlement_plans`：商业套餐权益、每日额度、调用限制和功能标记；新用户不再通过套餐获得注册初始积分。
 - `vozeb_pro_users`：用户账号、角色、状态、头像存储键、最多 160 字的个人简介、当前套餐、积分余额和密码哈希；`admin_permissions` JSONB 保存管理员的显式职责列表，并由 CHECK 约束保证为数组，普通用户保持空数组。平台 RBAC 的有效角色另由 `rbac_user_role_bindings` 管理，平台角色更新时会同步本字段以兼容现有职责校验。管理员 TOTP MFA 使用 `mfa_secret_ciphertext` 保存 AES-GCM 密文，`mfa_enabled_at` 表示已完成验证并启用，CHECK 约束禁止启用时间存在但密文缺失。公开注册还原子保存当时的服务条款版本/链接、隐私政策版本/链接和同意时间，五个留痕字段必须同时为空或同时存在。管理员代建账号不伪造用户同意记录。公开创作者接口只按用户名返回允许公开的资料字段，不暴露邮箱、内部用户 ID、职责、MFA 密文或协议留痕。
 - `vozeb_pro_sessions`：登录会话 token 哈希和过期时间。
+- `vozeb_pro_oidc_authorization_codes`：本系统作为 OIDC Provider 给影策（open-ai-canvas）签发的一次性授权码。只保存 `code_hash`（SHA-256），明文授权码只在授权端点回跳时出现一次；同时保存 `user_id`、`client_id`、`redirect_uri`、PKCE `code_challenge`、`nonce`、`expires_at` 和 `used_at`。消费时用 `UPDATE ... WHERE used_at IS NULL AND expires_at > now() RETURNING` 原子领取，并发重放只有一次能成功；`expires_at` 索引供过期清理使用。该表不保存任何令牌、密钥或用户密码。
 - `vozeb_pro_account_deletion_requests`：账号注销申请、用户资料快照、申请状态、管理员处理备注与处理人快照；同一用户同一时间只能存在一条待处理申请，受理不会自动停用账号或删除业务数据。
 - `vozeb_pro_rate_limits`：PostgreSQL 多实例共享的接口限流窗口，保存哈希后的业务键、原子请求计数和重置时间；数据库不可用时服务端临时退回进程内保护。
 - `vozeb_pro_email_codes`：注册、换绑邮箱、找回密码验证码及失败尝试次数。

@@ -17,6 +17,7 @@ const POSTGRES_TABLES = [
     "entitlement_plans",
     "users",
     "sessions",
+    "oidc_authorization_codes",
     "account_deletion_requests",
     "rate_limits",
     "email_codes",
