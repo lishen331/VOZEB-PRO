@@ -8,6 +8,7 @@ import { E2E_ADMIN, E2E_PRACTICE_PASSWORD, createAuthenticatedE2EContext } from 
 
 const PROFILE_SECTIONS = ["overview", "profile", "billing", "coupons", "orders", "points", "consume", "referrals", "security"] as const;
 const BASE_URL = `http://127.0.0.1:${Number(process.env.VOZEB_PRO_E2E_PORT || 3100)}`;
+const LOGIN_HOSTS = { guangdong: "gdedu.gammablue-x.com", outside: "gammatv.gammablue-x.com" };
 const USES_POSTGRES = Boolean(process.env.VOZEB_PRO_E2E_DATABASE_URL?.trim());
 const FILE_PROVIDER_LIMITATIONS = new Map([
     ["/api/public/gallery", 409],
@@ -38,6 +39,17 @@ const FILE_PROVIDER_LIMITATIONS = new Map([
 
 type RouteCase = { path: string; expectedPath?: RegExp; expectedStatus?: number; readyHeading?: string; readyText?: string; allowAnonymousCatalog401?: boolean };
 type ApiFailure = { path: string; status: number; body: string };
+
+test.use({
+    launchOptions: {
+        args: [
+            "--no-proxy-server",
+            `--host-resolver-rules=${Object.values(LOGIN_HOSTS)
+                .map((host) => `MAP ${host} 127.0.0.1`)
+                .join(", ")}`,
+        ],
+    },
+});
 
 // Version availability on a third-party repository is not part of local page rendering.
 test.beforeEach(async ({ page }) => {
@@ -98,6 +110,56 @@ test("every administrator section renders its server-backed surface", async ({ p
         if (!USES_POSTGRES && ["orders", "products", "promotions", "coupons"].includes(section)) {
             await expect(page.getByText("商业运营需要启用 PostgreSQL", { exact: true })).toHaveCount(1);
         }
+    }
+});
+
+test.describe("regional login pages", () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+
+    for (const [region, host] of Object.entries(LOGIN_HOSTS)) {
+        test(`regional login on ${host} uses its domain and stays on it`, async ({ page }) => {
+            const origin = new URL(BASE_URL);
+            origin.hostname = host;
+            const loginUrl = new URL("/login", origin).href;
+            const rootLoginUrl = `${loginUrl}?next=%2F`;
+            const showGuangdongBase = region === "guangdong";
+            const description = page.locator(".auth-education-partner-desc");
+            const brand = page.locator(".auth-education-wordmark");
+            const features = page.locator(".auth-education-features li");
+
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            await page.goto(origin.href);
+            await expect(page).toHaveURL(rootLoginUrl);
+
+            for (const theme of ["light", "dark"] as const) {
+                await setTheme(page, theme);
+                await page.goto(loginUrl);
+                if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+                else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+                if (showGuangdongBase) {
+                    await expect(description.locator("span")).toHaveText(["广东AIGC培训产教融合基地", "以智能开创影像创作新生态"]);
+                    await expect(description).toBeInViewport({ ratio: 1 });
+                } else {
+                    await expect(description).toHaveCount(0);
+                }
+                await expect(page.locator(".auth-education-partner-divider")).toHaveCount(showGuangdongBase ? 2 : 1);
+                await expect(page.getByText("AIGC 智能影像 · 教学与创作平台", { exact: true })).toBeVisible();
+                await expect(page.getByRole("heading", { name: "登录账号" })).toBeVisible();
+                await expect(features).toHaveText(["不限算力无限练", "一套账号全打通", "对齐商单可交付"]);
+            }
+
+            await page.goto(`${loginUrl}?region=outside`);
+            await expect(description).toHaveCount(showGuangdongBase ? 1 : 0);
+            await brand.click();
+            await expect(page).toHaveURL(rootLoginUrl);
+
+            await page.locator('input[autocomplete="username"]').fill(E2E_ADMIN.username);
+            await page.locator('input[autocomplete="current-password"]').fill(E2E_ADMIN.password);
+            await page.locator(".auth-education-policy .gm-checkbox").click();
+            await expect(page.getByRole("checkbox", { name: /我已阅读并同意/ })).toBeChecked();
+            await page.getByRole("button", { name: "登录", exact: true }).click();
+            await expect(page).toHaveURL(origin.href);
+        });
     }
 });
 
@@ -171,7 +233,9 @@ async function verifyRoute(page: Page, route: RouteCase, label: string) {
         apiFailureReads.push(
             response
                 .text()
-                .then((body) => apiFailures.push({ status: response.status(), path: url.pathname, body }))
+                .then((body) => {
+                    apiFailures.push({ status: response.status(), path: url.pathname, body });
+                })
                 .catch(async () => {
                     let body = "<unreadable>";
                     if (response.request().method() === "GET") {

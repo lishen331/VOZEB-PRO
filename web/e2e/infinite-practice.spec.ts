@@ -31,7 +31,40 @@ test("学校账号可打开六个练习工具，旧超分直链仍可使用", as
             await toolPage.locator(`[data-practice-tool="${slug}"]`).click();
             await expect(toolPage).toHaveURL(`/practice/${slug}`);
             await expect(toolPage.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-            if (slug === "director-desk") await expect(toolPage.getByRole("button", { name: "新建导演台", exact: true })).toBeEnabled();
+            if (slug === "director-desk") {
+                const create = toolPage.getByRole("button", { name: "新建导演台", exact: true });
+                await expect(create).toBeEnabled();
+                if (testInfo.project.name === "chromium") {
+                    await create.click();
+                    const desk = toolPage.getByRole("combobox", { name: "选择导演台" });
+                    const firstDeskName = await desk.innerText();
+                    await toolPage.getByRole("button", { name: "新建", exact: true }).click();
+                    await expect(desk).not.toHaveText(firstDeskName);
+                    await desk.click();
+                    await toolPage.getByRole("listbox").getByRole("option", { name: firstDeskName, exact: true }).click();
+                    await expect(desk).toHaveText(firstDeskName);
+                    await toolPage.getByRole("button", { name: "打开运镜工作台" }).click();
+                    await toolPage.getByRole("button", { name: "导出运镜", exact: true }).click();
+                    const quality = toolPage.getByRole("combobox", { name: "参考视频画质" });
+                    const fps = toolPage.getByRole("combobox", { name: "参考视频帧率" });
+                    await quality.click();
+                    await toolPage.getByRole("listbox").getByRole("option", { name: "1080p" }).click();
+                    await fps.click();
+                    await toolPage.getByRole("listbox").getByRole("option", { name: "60 FPS" }).click();
+                    await expect(quality).toHaveText("1080p");
+                    await expect(fps).toHaveText("60 FPS");
+                }
+            }
+            if (slug === "reverse-prompt") {
+                const focus = toolPage.getByRole("combobox", { name: "分析重点" });
+                await expect(focus).toHaveText("完整描述");
+                await focus.press("ArrowDown");
+                const listbox = toolPage.getByRole("listbox");
+                await expect(listbox.getByRole("option")).toHaveText(["完整描述", "风格分析", "细节拆解"]);
+                await toolPage.keyboard.press("ArrowDown");
+                await toolPage.keyboard.press("Enter");
+                await expect(focus).toHaveText("风格分析");
+            }
         }
         await toolPage.goto("/practice/super-resolution");
         await expect(toolPage.getByRole("heading", { name: "超分放大", exact: true })).toBeVisible();
@@ -43,7 +76,11 @@ test("学校账号可打开六个练习工具，旧超分直链仍可使用", as
         const file = { name: "practice-fixture.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=", "base64") };
         await toolPage.locator('input[type="file"]').setInputFiles(file);
         await expect(toolPage.getByRole("img", { name: "练习源图" })).toBeVisible();
-        await toolPage.getByLabel("目标长边").selectOption("1024");
+        await toolPage.getByRole("combobox", { name: "目标长边" }).click();
+        await toolPage.getByRole("listbox").getByRole("option", { name: "1K · 1024px" }).click();
+        await toolPage.getByRole("combobox", { name: "算法" }).click();
+        await toolPage.getByRole("listbox").getByRole("option", { name: "最近邻（像素风）" }).click();
+        await expect(toolPage.getByRole("combobox", { name: "算法" })).toHaveText("最近邻（像素风）");
         await toolPage.getByRole("button", { name: "开始本地放大" }).click();
         const result = toolPage.getByRole("img", { name: "超分放大结果" });
         await expect(result).toBeVisible();

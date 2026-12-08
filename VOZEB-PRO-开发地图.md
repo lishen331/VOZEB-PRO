@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-11-28，`release/multi-angle-card-fit-20261127` 分支。当前源码包含 79 个 `page.tsx` 页面入口、449 个 API Route 文件和 148 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-08，`main` 分支。当前源码包含 80 个 `page.tsx` 页面入口、452 个 API Route 文件和 149 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -91,7 +91,7 @@ flowchart LR
 | 页面组 | 入口示例 | 外壳/状态 | 说明 |
 | --- | --- | --- | --- |
 | 公开页 | `/`、`/gallery`、`/share/[slug]`、`/u/[username]` | 根布局、公开 Session Store | 可匿名浏览，部分互动动作仍要求登录 |
-| 认证与安装 | `/login`、`/register`、`/forgot-password`、`/install` | 独立页面 | 安装令牌仅用于首次初始化 |
+| 认证与安装 | `/login`、`/register`、`/forgot-password`、`/install` | 独立页面 | `/login` 按请求域名展示品牌说明。`gdedu.gammablue-x.com` 显示广东基地说明，`gammatv.gammablue-x.com` 供省外渠道使用。共用登录流程，安装令牌仅用于首次初始化 |
 | 用户工作区 | `/create`、`/image`、`/video`、`/canvas`、`/drama` | [app-workspace-shell.tsx](web/src/components/layout/app-workspace-shell.tsx) | `(user)` 路由组负责登录态和工作台布局 |
 | 资产与账户 | `/assets`、`/my-prompts`、`/works`、`/billing`、`/profile` | Query + 用户 Store | 服务端数据以 API 为事实来源 |
 | 管理后台 | `/admin`、`/admin/billing`、`/admin/generation-operations` | 管理后台 Section | 页面可见性和 API 权限都要检查，不能只隐藏菜单 |
@@ -277,7 +277,7 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 认证与账户 | 登录、注册、Profile | `/api/auth` | `lib/auth`、Profile/Deletion Service | 用户、Session、SMTP | 注册登录、Cookie、并发修改 |
 | 创建工作台 | `/create` | `/api/create`、`/api/agent` | Agent Executor、Creative Runtime、`agent-planner-media.ts`（授权媒体读取及多模态输入） | 生成任务、模型上游 | Agent run、事件流、重试；`agent-run-recheck.ts` 仅恢复原子任务，未知提交不重新生成 |
 | 图像/视频/音频/文本 | `/image`、`/video` | `/*-tasks`、`/video-generation-tasks` | 各类型 config/runtime/store/refund | 积分、Worker、模型、媒体 | 创建、轮询、取消、退款 |
-| Canvas | `/canvas` | `/api/canvas` | Canvas Project Service/Store | `canvas_projects` | 普通画布 CRUD、所有权、短剧专属画布隔离 |
+| Canvas | `/canvas` | `/api/canvas` | Canvas Project Service/Store、Canvas Video Job Service | `canvas_projects`、媒体登记、OSS | 普通画布 CRUD、所有权、短剧专属画布隔离、视频本机超分和补帧 |
 | 短剧 | `/drama`、`/drama-lab`、`/drama-canvas/[id]` | `/api/drama`、`/api/drama-lab` | Drama Project、Episode Canvas、Analysis、Render、Jianying | `drama_projects`、按集隔离的 `canvas_projects`、FFmpeg、生成任务 | 分析、版本、一集一画布、剧集切换、渲染、导出 |
 | 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
 | 提示词 | `/prompts`、`/my-prompts` | `/api/prompts`、`/api/my-prompts` | Auth Store/Prompt 数据 | PostgreSQL | 公开筛选、用户 CRUD |
@@ -286,6 +286,11 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 管理后台 | `/admin`（上游配置 / RunningHub 工作流） | `/api/admin`、`/api/admin/runninghub/workflows` | RunningHub Workflow Service/Test Service、各管理 Service | 渠道配置、generation_tasks、审计日志、RunningHub | 渠道只存凭据且固定无限练习用途；工作流按 workflowCode 直连；启用硬门槛（JSON + 映射 + 当前指纹测试成功 + 渠道启用）；独立测试 origin、敏感字段脱敏 |
 | 后台维护 | 无用户页面 | `/api/maintenance` | Recovery、Refund、Lifecycle | Worker/维护 Token | 未授权拒绝、领取幂等、心跳 |
 | 上游代理 | 创作页面间接使用 | `/api/ai/system`、`/api/generation-webhooks` | Channel Router、Proxy Policy | 模型渠道、Webhook | SSRF、凭据隔离、签名 |
+
+### 画布本机视频处理
+
+- 从已保存的视频节点拉线选择超分或补帧。站点级任务运行时通过 Web Locks 串行使用浏览器显卡，独立 Worker 用 WebCodecs 与 WebGPU 处理，使用 OPFS 保存片段和断点。刷新后由同账号、同浏览器恢复本地断点。
+- 结果分片经过有登录态的 Canvas Video Job Service 写入配置的 S3 兼容存储。画布只记录稳定站内媒体 URL，对象存储应配置未完成分片的生命周期清理。正在处理的任务在关掉浏览器后等待重开。
 
 ### 短剧实验室 Phase 3 边界
 
@@ -374,6 +379,8 @@ flowchart LR
 
 ### 无限练习工作台（2026-09-08）
 
+- 首页「累计练习」从 `GET /api/practice/stats` 读取当前账号在当前学校的总数。普通练习沿用会话计数，多角度按成功批次、剧情推演按已出图草稿、3D 导演台按成功保存的截图批次各计一次。反推成功按分析记录计一次，三种独立生图工具按成功任务计数。
+- 表情参考、局部编辑、AI 扩图的成功日志写入 `generation_logs.practice_image_tool` 和既有 `school_id`，任务清理后可继续统计。旧数据在仍有可识别任务和学校关联时补入，3D 导演台旧截图没有批次记录。
 - `web/src/app/(user)/practice/components/practice-module-workbench.tsx`：六模块共用桌面输入/结果双栏，窄屏上下排列，使用平台主题。
 - `practice-character-panel.tsx`：主形象/多视图按选中模型和 workflowCode 独立选择参数及默认尺寸，不合并两条 Schema。
 - `practice-media-input.tsx`、`practice-prompt-editor.tsx`：复用真实素材上传与后台默认文本模型提示词优化；优化结果可编辑，不自动提交生成。
@@ -399,6 +406,8 @@ flowchart LR
 - 提示词优化（`/api/agent/prompt-optimization`）在没有正式生产默认文本模型时回退到无限练习默认文本模型；两者都缺失才返回 503。
 
 ### 无限练习查询与历史恢复（2026-09-08）
+
+- `/practice/storyboard` 提供镜头衔接和故事推演。`/api/practice/storyboard` 按用户与学校保存草稿及历史，解析和编排复用 `/api/text-tasks`，确认提示词后逐板通过 `/api/image-tasks` 提交双图编辑任务。
 
 - 图片 `image-task-custom.ts`、视频 `video-task-runtime.ts`、音频 `audio-task-runtime.ts` 的 RunningHub 官方查询复用 `queryRunningHubTask`，POST body 传 taskId，系统代理注入渠道 apiKey；继续原站内代理鉴权，不重新创建任务。
 - `practice-module-workbench.tsx` 分离目录/历史读取与选中任务查询；按稳定 sessionId 恢复结果，URL切换不卸载输入表单，历史支持加载更多。

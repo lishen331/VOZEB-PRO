@@ -99,7 +99,7 @@ function practiceQueueStaleMs(type: GenerationTaskLease["type"]) {
 }
 
 async function processGenerationTaskLeaseCore(lease: GenerationTaskLease, workerId: string, origin: string, publicOrigin: string, cookie: string, userRequested: boolean): Promise<RecoveryResult> {
-    if (lease.type === "text") return processTextLease(lease, workerId, origin, cookie, userRequested);
+    if (lease.type === "text") return processTextLease(lease, workerId, origin, publicOrigin, cookie, userRequested);
     if (lease.type === "image") return processImageLease(lease, workerId, origin, publicOrigin, cookie, userRequested);
     if (lease.type === "audio") return processAudioLease(lease, workerId, origin, cookie, userRequested);
     if (lease.type === "agent") return processAgentLease(lease, workerId, origin, cookie);
@@ -465,7 +465,7 @@ export function pendingAgentChildTaskIds(run: Pick<AgentRun, "tasks">) {
     );
 }
 
-async function processTextLease(lease: GenerationTaskLease, workerId: string, origin: string, cookie: string, userRequested: boolean): Promise<RecoveryResult> {
+async function processTextLease(lease: GenerationTaskLease, workerId: string, origin: string, publicOrigin: string, cookie: string, userRequested: boolean): Promise<RecoveryResult> {
     const task = await getTextTask(lease.id);
     if (!task || task.status === "success" || task.status === "error" || task.status === "cancelled") {
         if (task?.status === "success" && task.storyBatch) {
@@ -518,7 +518,7 @@ async function processTextLease(lease: GenerationTaskLease, workerId: string, or
         });
     }
     try {
-        const step = await runTextTaskStep(task, origin, cookie || maintenanceWorkerContext(task.userId));
+        const step = await runTextTaskStep(task, origin, cookie || maintenanceWorkerContext(task.userId), publicOrigin);
         if (step.state === "completed") {
             const completedTask = await getTextTask(task.id);
             if (completedTask?.storyBatch) await materializeDramaLabStoryTask(completedTask);

@@ -13,6 +13,7 @@ import type { CanvasResourceReference } from "../utils/canvas-resource-reference
 import { isCanvasVideoControlPoint } from "../utils/canvas-surface-geometry";
 import { resolveCanvasPanelPlacement, type CanvasPanelPlacement } from "../utils/canvas-panel-placement";
 import { depthTilt } from "../utils/canvas-depth-tilt";
+import { CANVAS_VIDEO_FRAME_BORDER } from "../utils/canvas-node-size";
 
 type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right" | "top" | "bottom" | "left" | "right";
 const selectionBlue = "#2f80ff";
@@ -95,7 +96,7 @@ export type CanvasNodeProps = {
     resourceLabel?: CanvasResourceReference;
     mentionReferences?: CanvasResourceReference[];
     renderPanel?: (node: CanvasNodeData) => ReactNode;
-    renderNodeContent?: (node: CanvasNodeData) => ReactNode;
+    renderNodeContent?: (node: CanvasNodeData, visible?: boolean) => ReactNode;
     batchCount?: number;
     batchExpanded?: boolean;
     batchClosing?: boolean;
@@ -116,7 +117,7 @@ export type CanvasNodeProps = {
     onRetry?: (node: CanvasNodeData) => void;
     onGenerateImage?: (node: CanvasNodeData) => void;
     onOpenPanel?: (node: CanvasNodeData) => void;
-    onImageDimensions?: (nodeId: string, naturalWidth: number, naturalHeight: number) => void;
+    onMediaDimensions?: (nodeId: string, naturalWidth: number, naturalHeight: number) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onContextMenu: (event: React.MouseEvent, nodeId: string) => void;
     /**
@@ -187,7 +188,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onRetry,
     onGenerateImage,
     onOpenPanel,
-    onImageDimensions,
+    onMediaDimensions,
     onViewImage,
     onContextMenu,
     onPanelPlacementChange,
@@ -239,6 +240,7 @@ export const CanvasNode = React.memo(function CanvasNode({
         startHeight: 0,
         keepRatio: false,
         ratio: 1,
+        ratioInset: 0,
         currentWidth: 0,
         currentHeight: 0,
         currentPosition: { x: 0, y: 0 },
@@ -312,19 +314,19 @@ export const CanvasNode = React.memo(function CanvasNode({
             let width = rawWidth;
             let height = rawHeight;
             if (resizeRef.current.keepRatio) {
-                const ratio = resizeRef.current.ratio;
+                const { ratio, ratioInset } = resizeRef.current;
                 if (Math.abs(dx) >= Math.abs(dy)) {
-                    height = width / ratio;
+                    height = (width - ratioInset) / ratio + ratioInset;
                 } else {
-                    width = height * ratio;
+                    width = (height - ratioInset) * ratio + ratioInset;
                 }
                 if (height < minHeight) {
                     height = minHeight;
-                    width = height * ratio;
+                    width = (height - ratioInset) * ratio + ratioInset;
                 }
                 if (width < minWidth) {
                     width = minWidth;
-                    height = width / ratio;
+                    height = (width - ratioInset) / ratio + ratioInset;
                 }
             }
 
@@ -387,6 +389,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             startHeight: data.height,
             keepRatio: (isCanvasImageNodeType(data.type) && !data.metadata?.freeResize) || data.type === CanvasNodeType.Video,
             ratio: (data.metadata?.naturalWidth || data.width) / (data.metadata?.naturalHeight || data.height || 1),
+            ratioInset: data.type === CanvasNodeType.Video && data.metadata?.videoProcessing && data.metadata.naturalWidth && data.metadata.naturalHeight ? CANVAS_VIDEO_FRAME_BORDER : 0,
             currentWidth: data.width,
             currentHeight: data.height,
             currentPosition: data.position,
@@ -673,7 +676,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         onStopEditing={() => setIsEditingContent(false)}
                         onRetry={onRetry}
                         onGenerateImage={onGenerateImage}
-                        onImageDimensions={onImageDimensions}
+                        onMediaDimensions={onMediaDimensions}
                         onToggleBatch={() => onToggleBatch?.(data.id)}
                         onSetBatchPrimary={() => onSetBatchPrimary?.(data)}
                         practiceFree={practiceFree}

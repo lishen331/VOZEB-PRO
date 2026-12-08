@@ -236,6 +236,8 @@ export function mapGenerationLog(row: Record<string, unknown>): GenerationLogRec
     return {
         id: stringValue(row.id),
         userId: stringValue(row.user_id),
+        schoolId: optionalString(row.school_id),
+        practiceImageTool: optionalString(row.practice_image_tool),
         conversationId: optionalString(row.conversation_id),
         username: stringValue(row.username),
         displayName: stringValue(row.display_name),

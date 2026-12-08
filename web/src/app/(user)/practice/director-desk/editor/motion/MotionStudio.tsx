@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Download, Gauge, LocateFixed, MousePointer2, Move3D, Pause, Play, Plus, Route, SlidersHorizontal, Trash2, Users, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { downloadReferenceVideo, requestReferenceVideoExport, type ReferenceVideoExportQuality } from "../io/referenceVideoExport";
 import { getCameraMotionPath, getCameraMotionTimingPlan, getCameraMotionTimingSample } from "../schema/cameraMotion";
 import { getAnimatedCameraFocusTarget, getDirectorObjectFocusTarget, isCameraFocusableObject } from "../schema/cameraTarget";
@@ -100,6 +101,7 @@ export function MotionStudio({
 
     const motionPath = activeMotionPath!;
     const trackableObjects = sceneObjects.filter(isCameraFocusableObject);
+    const trackingOptions = trackableObjects.map(({ id, name }) => ({ value: id, label: name }));
     const canPlay = motionPath.keyframes.length >= 2 || sceneObjects.some((item) => (item.motionPath?.keyframes?.length ?? 0) >= 2);
     const selectedKeyframe = motionPath.keyframes.find((item) => item.id === selectedCameraKeyframeId) ?? null;
     const trackingObjectId = selectedKeyframe?.targetMode === "object" ? (selectedKeyframe.targetObjectId ?? "") : "";
@@ -374,18 +376,20 @@ export function MotionStudio({
                     </div>
                     <label>
                         <span>画质</span>
-                        <select aria-label="参考视频画质" value={exportQuality} onChange={(event) => setExportQuality(event.currentTarget.value as ReferenceVideoExportQuality)}>
-                            <option value="720p">720p</option>
-                            <option value="1080p">1080p</option>
-                        </select>
+                        <Select
+                            aria-label="参考视频画质"
+                            size="small"
+                            value={exportQuality}
+                            onChange={setExportQuality}
+                            options={[
+                                { value: "720p", label: "720p" },
+                                { value: "1080p", label: "1080p" },
+                            ]}
+                        />
                     </label>
                     <label>
                         <span>帧率</span>
-                        <select aria-label="参考视频帧率" value={exportFps} onChange={(event) => setExportFps(Number(event.currentTarget.value))}>
-                            <option value="24">24 FPS</option>
-                            <option value="30">30 FPS</option>
-                            <option value="60">60 FPS</option>
-                        </select>
+                        <Select aria-label="参考视频帧率" size="small" value={exportFps} onChange={setExportFps} options={[24, 30, 60].map((value) => ({ value, label: `${value} FPS` }))} />
                     </label>
                     <button type="button" className="motion-export-confirm" disabled={motionPath.keyframes.length < 2 || exporting} onClick={() => void exportReferenceVideo()}>
                         <Download aria-hidden="true" size={14} />
@@ -459,14 +463,7 @@ export function MotionStudio({
                                 <LocateFixed aria-hidden="true" size={13} />
                                 跟踪主体
                             </span>
-                            <select aria-label="镜头预设跟踪主体" value={templateTargetObjectId} onChange={(event) => updateTemplateTarget(event.currentTarget.value)}>
-                                <option value="">固定当前画面中心</option>
-                                {trackableObjects.map((object) => (
-                                    <option key={object.id} value={object.id}>
-                                        {object.name}
-                                    </option>
-                                ))}
-                            </select>
+                            <Select aria-label="镜头预设跟踪主体" size="small" value={templateTargetObjectId} onChange={updateTemplateTarget} options={[{ value: "", label: "固定当前画面中心" }, ...trackingOptions]} />
                         </label>
                         <label>
                             <span>
@@ -720,16 +717,14 @@ export function MotionStudio({
                             <SlidersHorizontal aria-hidden="true" size={14} />
                             速度与节奏
                         </span>
-                        <select className="motion-tracking-select" aria-label="运镜参数预设" value={matchingPreset?.id ?? "custom"} onChange={(event) => applyMotionPreset(event.currentTarget.value)}>
-                            <option value="custom" disabled>
-                                自定义
-                            </option>
-                            {CAMERA_MOTION_PRESETS.map((preset) => (
-                                <option key={preset.id} value={preset.id}>
-                                    {preset.label}
-                                </option>
-                            ))}
-                        </select>
+                        <Select
+                            className="motion-tracking-select"
+                            aria-label="运镜参数预设"
+                            size="small"
+                            value={matchingPreset?.id ?? "custom"}
+                            onChange={applyMotionPreset}
+                            options={[{ value: "custom", label: "自定义", disabled: true }, ...CAMERA_MOTION_PRESETS.map(({ id, label }) => ({ value: id, label }))]}
+                        />
                         <small className="motion-tracking-status">{matchingPreset?.description ?? "选择预设不会改变已经摆好的轨迹点"}</small>
                     </label>
                     <label className="motion-setting-row">
@@ -852,14 +847,15 @@ export function MotionStudio({
                             <MousePointer2 aria-hidden="true" size={14} />
                             此点跟踪
                         </span>
-                        <select className="motion-tracking-select" aria-label="轨迹点跟踪主体" value={trackingObjectId} disabled={!selectedKeyframe} onChange={(event) => setTrackingObject(event.currentTarget.value)}>
-                            <option value="">不跟踪（固定朝向）</option>
-                            {trackableObjects.map((object) => (
-                                <option key={object.id} value={object.id}>
-                                    {object.name}
-                                </option>
-                            ))}
-                        </select>
+                        <Select
+                            className="motion-tracking-select"
+                            aria-label="轨迹点跟踪主体"
+                            size="small"
+                            value={trackingObjectId}
+                            disabled={!selectedKeyframe}
+                            onChange={setTrackingObject}
+                            options={[{ value: "", label: "不跟踪（固定朝向）" }, ...trackingOptions]}
+                        />
                         <small className="motion-tracking-status">{!selectedKeyframe ? "先在上方选择一个轨迹点" : trackingObjectId ? "这个点会实时看向所选主体" : "这个点使用自己保存的固定朝向"}</small>
                     </div>
                     {trackingObject?.kind === "character" ? (
@@ -868,13 +864,7 @@ export function MotionStudio({
                                 <LocateFixed aria-hidden="true" size={14} />
                                 跟踪部位
                             </span>
-                            <select className="motion-tracking-select" aria-label="轨迹点跟踪身体部位" value={trackingBodyPart} onChange={(event) => setTrackingBodyPart(event.currentTarget.value as DirectorCameraTargetBodyPart)}>
-                                {DIRECTOR_CAMERA_TARGET_BODY_PART_OPTIONS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                        {option.label}
-                                    </option>
-                                ))}
-                            </select>
+                            <Select className="motion-tracking-select" aria-label="轨迹点跟踪身体部位" size="small" value={trackingBodyPart} onChange={setTrackingBodyPart} options={DIRECTOR_CAMERA_TARGET_BODY_PART_OPTIONS} />
                             <small className="motion-tracking-status">读取当前动作执行后的真实骨骼位置</small>
                         </label>
                     ) : trackingObject ? (

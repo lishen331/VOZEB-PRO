@@ -24,6 +24,23 @@ export function fitNodeAspectRatio(width: number, height: number, maxWidth: numb
     return { width: w * scale, height: h * scale };
 }
 
+// A video node has a 2px border on each side of its player.
+export const CANVAS_VIDEO_FRAME_BORDER = 4;
+
+export function resizeProcessedVideoNode(node: CanvasNodeData) {
+    const { naturalWidth, naturalHeight } = node.metadata || {};
+    if (!naturalWidth || !naturalHeight || !Number.isFinite(naturalWidth) || !Number.isFinite(naturalHeight) || naturalWidth < 1 || naturalHeight < 1) return node;
+
+    const border = CANVAS_VIDEO_FRAME_BORDER;
+    const maxEdge = Math.max(node.width, node.height) - border;
+    if (maxEdge <= 0) return node;
+    const fitted = fitNodeAspectRatio(naturalWidth, naturalHeight, maxEdge, maxEdge);
+    const width = fitted.width + border;
+    const height = fitted.height + border;
+    if (Math.abs(width - node.width) < 0.01 && Math.abs(height - node.height) < 0.01) return node;
+    return { ...node, width, height, position: { x: node.position.x + (node.width - width) / 2, y: node.position.y + (node.height - height) / 2 } };
+}
+
 export function resizeImageNodeToNaturalRatio(node: CanvasNodeData, naturalWidth: number, naturalHeight: number) {
     const dimensionsChanged = node.metadata?.naturalWidth !== naturalWidth || node.metadata?.naturalHeight !== naturalHeight;
     const metadata = dimensionsChanged ? { ...node.metadata, naturalWidth, naturalHeight } : node.metadata;

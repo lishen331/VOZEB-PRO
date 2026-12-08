@@ -1,10 +1,11 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { Globe2, ImageIcon, List, Music2, Settings2, Video } from "lucide-react";
+import { Film, Globe2, ImageIcon, List, Maximize2, Music2, Settings2, Video } from "lucide-react";
 import { nanoid } from "nanoid";
 
 import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
+import type { CanvasVideoOperation } from "@/lib/canvas-video-processing";
 import { useCanvasColorTheme } from "@/stores/use-theme-store";
 import { getNodeSpec } from "../constants";
 import { CanvasNodeType, type CanvasAssistantSession, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata, type ConnectionHandle, type Position } from "../types";
@@ -155,7 +156,17 @@ export function NodeCreateMenu({ position, onCreate, onClose }: { position: Posi
     );
 }
 
-export function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: PendingConnectionCreate; onCreate: (type: CanvasCreatableNodeType) => void; onClose: () => void }) {
+export function ConnectionCreateMenu({
+    pending,
+    onCreate,
+    onClose,
+    onProcessVideo,
+}: {
+    pending: PendingConnectionCreate;
+    onCreate: (type: CanvasCreatableNodeType) => void;
+    onClose: () => void;
+    onProcessVideo?: (operation: CanvasVideoOperation) => void;
+}) {
     const theme = canvasThemes[useCanvasColorTheme().theme];
     const menuRef = useRef<HTMLDivElement>(null);
     const [placement, setPlacement] = useState({ anchorX: pending.position.x, anchorY: pending.position.y, offsetX: 0, offsetY: 0 });
@@ -181,7 +192,7 @@ export function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: 
     return (
         <div
             ref={menuRef}
-            className="absolute z-[120] w-[300px] rounded-[18px] border p-3 shadow-2xl backdrop-blur"
+            className="absolute z-[120] max-h-[min(65dvh,620px)] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded-[18px] border p-3 shadow-2xl backdrop-blur"
             data-connection-create-menu
             style={{ left: pending.position.x + currentPlacement.offsetX, top: pending.position.y + currentPlacement.offsetY, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
@@ -189,7 +200,7 @@ export function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: 
         >
             <div className="mb-2 flex items-center justify-between px-1">
                 <span className="text-sm font-medium" style={{ color: theme.node.muted }}>
-                    引用该节点生成
+                    {onProcessVideo ? "引用或处理该视频" : "引用该节点生成"}
                 </span>
                 <button
                     type="button"
@@ -207,6 +218,12 @@ export function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: 
                 <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-5" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
                 <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-5" />} title="全景生成" description="生成 2:1 环境全景" onClick={() => onCreate(CanvasNodeType.Panorama)} />
                 <ConnectionCreateOption theme={theme} icon={<Video className="size-5" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
+                {onProcessVideo ? (
+                    <>
+                        <ConnectionCreateOption theme={theme} icon={<Maximize2 className="size-5" />} title="视频超分" description="本机放大到 2K 或 4K" onClick={() => onProcessVideo("upscale")} />
+                        <ConnectionCreateOption theme={theme} icon={<Film className="size-5" />} title="视频补帧" description="本机补到 60 帧" onClick={() => onProcessVideo("interpolate")} />
+                    </>
+                ) : null}
                 <ConnectionCreateOption theme={theme} icon={<Music2 className="size-5" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
                 <ConnectionCreateOption theme={theme} icon={<Settings2 className="size-5" />} title="配置节点" description="模型、尺寸、数量和输入顺序" onClick={() => onCreate(CanvasNodeType.Config)} />
             </div>

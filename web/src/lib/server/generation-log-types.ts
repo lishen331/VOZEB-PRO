@@ -19,6 +19,8 @@ export type GenerationLogAsset = {
 export type StoredGenerationLog = {
     id: string;
     userId: string;
+    schoolId?: string;
+    practiceImageTool?: string;
     accountId?: string;
     conversationId?: string;
     username: string;
@@ -47,7 +49,7 @@ export type StoredGenerationLog = {
     completedAt?: string;
 };
 
-export type GenerationLogInput = Partial<Pick<StoredGenerationLog, "id" | "taskId" | "title" | "summary" | "error" | "requestSnapshot">> & {
+export type GenerationLogInput = Partial<Pick<StoredGenerationLog, "id" | "taskId" | "title" | "summary" | "error" | "requestSnapshot" | "schoolId" | "practiceImageTool">> & {
     userId: string;
     username: string;
     displayName: string;
@@ -72,6 +74,8 @@ export type GenerationTaskLogResultInput = {
     clientRequestId?: string;
     taskId: string;
     userId: string;
+    schoolId?: string;
+    practiceImageTool?: string;
     username: string;
     displayName: string;
     kind: GenerationLogKind;

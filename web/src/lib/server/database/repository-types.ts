@@ -440,6 +440,8 @@ export type GenerationLogAssetRecord = {
 export type GenerationLogRecord = {
     id: string;
     userId: string;
+    schoolId?: string;
+    practiceImageTool?: string;
     conversationId?: string;
     username: string;
     displayName: string;

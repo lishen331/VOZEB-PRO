@@ -279,6 +279,8 @@ function buildGenerationLog(
     return {
         id,
         userId: normalizeText(input.userId, existing?.userId || "", 120),
+        schoolId: normalizeOptionalText(input.schoolId, existing?.schoolId, 160),
+        practiceImageTool: normalizeOptionalText(input.practiceImageTool, existing?.practiceImageTool, 40),
         conversationId: normalizeOptionalText(input.conversationId, existing?.conversationId, 160),
         username: normalizeText(input.username, existing?.username || "", 80),
         displayName: normalizeText(input.displayName, existing?.displayName || input.username || "未知用户", 80),

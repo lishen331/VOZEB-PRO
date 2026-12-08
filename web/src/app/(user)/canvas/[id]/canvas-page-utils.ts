@@ -12,7 +12,7 @@ import type { CanvasImageAngleParams } from "../components/canvas-node-angle-dia
 import type { NodeGenerationInput } from "../components/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "../components/canvas-node-prompt-panel";
 import { resolveCanvasGenerationModel } from "../utils/canvas-node-config";
-import { nodeSizeFromRatio, resizeImageNodeToNaturalRatio } from "../utils/canvas-node-size";
+import { nodeSizeFromRatio, resizeImageNodeToNaturalRatio, resizeProcessedVideoNode } from "../utils/canvas-node-size";
 import { PANORAMA_IMAGE_SIZE } from "../utils/canvas-panorama";
 import { isAgentInternalNode } from "../utils/canvas-auto-layout";
 import { canvasContainerWireSourceIds } from "../utils/canvas-container-group";
@@ -278,14 +278,15 @@ export function prepareCanvasImages(nodes: CanvasNodeData[]) {
     return nodes.map((node) => {
         const content = node.metadata?.content;
         const fallbackContent = generatedContentFallback(content, node.metadata?.remoteUrl, node.metadata?.serverUrl);
-        if (!node.metadata || (!node.metadata.storageKey && !content?.startsWith("blob:") && content)) return resizePreparedImage(node);
+        if (!node.metadata || (!node.metadata.storageKey && !content?.startsWith("blob:") && content)) return prepareMediaLayout(node);
         const stableContent = node.metadata.storageKey ? serverMediaUrl(node.metadata.storageKey, fallbackContent) : fallbackContent;
-        if (!stableContent || stableContent === content) return resizePreparedImage(node);
-        return resizePreparedImage({ ...node, metadata: { ...node.metadata, content: stableContent } });
+        if (!stableContent || stableContent === content) return prepareMediaLayout(node);
+        return prepareMediaLayout({ ...node, metadata: { ...node.metadata, content: stableContent } });
     });
 }
 
-function resizePreparedImage(node: CanvasNodeData) {
+function prepareMediaLayout(node: CanvasNodeData) {
+    if (node.type === CanvasNodeType.Video && node.metadata?.videoProcessing && node.metadata.content) return resizeProcessedVideoNode(node);
     if (!isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Panorama) return node;
     const naturalWidth = node.metadata?.naturalWidth;
     const naturalHeight = node.metadata?.naturalHeight;

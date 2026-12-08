@@ -6,6 +6,7 @@ import { ArrowLeft, Download, Eraser, ImagePlus, LoaderCircle, Save, Sparkles, W
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { GammaButton } from "@/components/gamma-ui/gamma-button";
 import { Input } from "@/components/gamma-ui/gamma-ant-input";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
 import { createLibraryAsset } from "@/services/api/library-assets";
 import { parsePracticeReversePrompt } from "@/lib/practice-reverse-prompt";
@@ -690,13 +691,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                     {toolId === "reverse-prompt" ? (
                         <label className="block space-y-2 text-sm">
                             <span>分析重点</span>
-                            <select value={mode} disabled={reverseBlocked} onChange={(event) => setMode(event.target.value as typeof mode)} className="w-full rounded-lg border border-[var(--gm-border)] bg-[var(--gm-surface)] px-3 py-2">
-                                {REVERSE_PROMPT_MODES.map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                        {item.label}
-                                    </option>
-                                ))}
-                            </select>
+                            <Select aria-label="分析重点" value={mode} disabled={reverseBlocked} onChange={setMode} options={REVERSE_PROMPT_MODES.map(({ id, label }) => ({ value: id, label }))} />
                         </label>
                     ) : null}
                     {toolId === "local-edit" ? (
@@ -734,21 +729,25 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                         <>
                             <label className="block space-y-2 text-sm">
                                 <span>目标长边</span>
-                                <select value={upscaleTarget} onChange={(event) => setUpscaleTarget(Number(event.target.value))} className="w-full rounded-lg border border-[var(--gm-border)] bg-[var(--gm-surface)] px-3 py-2">
-                                    {[1024, 2048, MAX_UPSCALE_LONG_EDGE].map((value) => (
-                                        <option key={value} value={value}>
-                                            {value >= 4096 ? "4K" : `${value / 1024}K`} · {value}px
-                                        </option>
-                                    ))}
-                                </select>
+                                <Select
+                                    aria-label="目标长边"
+                                    value={upscaleTarget}
+                                    onChange={setUpscaleTarget}
+                                    options={[1024, 2048, MAX_UPSCALE_LONG_EDGE].map((value) => ({ value, label: `${value >= 4096 ? "4K" : `${value / 1024}K`} · ${value}px` }))}
+                                />
                             </label>
                             <label className="block space-y-2 text-sm">
                                 <span>算法</span>
-                                <select value={upscaleAlgorithm} onChange={(event) => setUpscaleAlgorithm(event.target.value as ImageUpscaleAlgorithm)} className="w-full rounded-lg border border-[var(--gm-border)] bg-[var(--gm-surface)] px-3 py-2">
-                                    <option value="high">高清插值</option>
-                                    <option value="bilinear">双线性</option>
-                                    <option value="nearest">最近邻（像素风）</option>
-                                </select>
+                                <Select
+                                    aria-label="算法"
+                                    value={upscaleAlgorithm}
+                                    onChange={setUpscaleAlgorithm}
+                                    options={[
+                                        { value: "high", label: "高清插值" },
+                                        { value: "bilinear", label: "双线性" },
+                                        { value: "nearest", label: "最近邻（像素风）" },
+                                    ]}
+                                />
                             </label>
                         </>
                     ) : null}

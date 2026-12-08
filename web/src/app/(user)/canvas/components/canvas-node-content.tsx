@@ -34,7 +34,7 @@ export type NodeContentRendererProps = {
     batchExpanded: boolean;
     batchOpening: boolean;
     batchRecovering: boolean;
-    renderNodeContent?: (node: CanvasNodeData) => ReactNode;
+    renderNodeContent?: (node: CanvasNodeData, visible?: boolean) => ReactNode;
     onContentChange: (nodeId: string, content: string) => void;
     onContainerLabelChange?: (nodeId: string, label: string) => void;
     onStopEditing: () => void;
@@ -43,12 +43,13 @@ export type NodeContentRendererProps = {
     onGenerateImage?: (node: CanvasNodeData) => void;
     onToggleBatch?: () => void;
     onSetBatchPrimary?: () => void;
-    onImageDimensions?: (nodeId: string, naturalWidth: number, naturalHeight: number) => void;
+    onMediaDimensions?: (nodeId: string, naturalWidth: number, naturalHeight: number) => void;
     /** 练习画布上，已生成出内容的节点右上角显示"免费"。 */
     practiceFree?: boolean;
 };
 
 export function NodeContent(props: NodeContentRendererProps) {
+    if (props.node.type === CanvasNodeType.Video && props.node.metadata?.videoProcessing && !props.node.metadata.content && props.renderNodeContent) return <ProcessedVideoStatus {...props} />;
     if (props.node.type === CanvasNodeType.Config && props.renderNodeContent) return props.renderNodeContent(props.node);
     if (props.isBatchRoot) return <ImageNodeContent {...props} />;
     // A group is a container, not a generation target — it must never fall into
@@ -73,6 +74,23 @@ export function NodeContent(props: NodeContentRendererProps) {
         </>
     ) : (
         content
+    );
+}
+
+function ProcessedVideoStatus({ node, theme, renderNodeContent }: NodeContentRendererProps) {
+    const frame = useRef<HTMLDivElement>(null);
+    const visible = useElementOnScreen(frame, "0px");
+    const [visiblePage, setVisiblePage] = useState(true);
+    useEffect(() => {
+        const sync = () => setVisiblePage(document.visibilityState === "visible");
+        sync();
+        document.addEventListener("visibilitychange", sync);
+        return () => document.removeEventListener("visibilitychange", sync);
+    }, []);
+    return (
+        <div ref={frame} className="size-full" style={{ background: theme.node.subtleSurface }}>
+            {renderNodeContent?.(node, visible && visiblePage)}
+        </div>
     );
 }
 
@@ -553,7 +571,7 @@ export function ImageNodeContent(props: NodeContentRendererProps) {
             batchRecovering={props.batchRecovering}
             onToggleBatch={props.onToggleBatch}
             onSetBatchPrimary={props.onSetBatchPrimary}
-            onImageDimensions={props.onImageDimensions}
+            onImageDimensions={props.onMediaDimensions}
         />
     );
 }
@@ -591,7 +609,7 @@ function useElementOnScreen(ref: React.RefObject<Element | null>, rootMargin = "
     return onScreen;
 }
 
-export function VideoNodeContent({ node, theme }: NodeContentRendererProps) {
+export function VideoNodeContent({ node, theme, onMediaDimensions }: NodeContentRendererProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const onScreen = useElementOnScreen(containerRef);
     if (!node.metadata?.content)
@@ -604,7 +622,23 @@ export function VideoNodeContent({ node, theme }: NodeContentRendererProps) {
     return (
         <div ref={containerRef} className="h-full w-full">
             {onScreen ? (
-                <video src={node.metadata.content} controls muted playsInline preload="metadata" className="h-full w-full rounded-[18px] bg-black object-contain" data-canvas-video data-canvas-no-zoom />
+                <video
+                    src={node.metadata.content}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={
+                        node.metadata.videoProcessing
+                            ? ({ currentTarget: { videoWidth, videoHeight } }) => {
+                                  if (videoWidth && videoHeight && (node.metadata?.naturalWidth !== videoWidth || node.metadata?.naturalHeight !== videoHeight)) onMediaDimensions?.(node.id, videoWidth, videoHeight);
+                              }
+                            : undefined
+                    }
+                    className="h-full w-full rounded-[18px] bg-black object-contain"
+                    data-canvas-video
+                    data-canvas-no-zoom
+                />
             ) : (
                 <div className="flex h-full w-full items-center justify-center rounded-[18px] bg-black/90">
                     <Video className="size-7 opacity-40" style={{ color: theme.node.placeholder }} />
