@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-08，`codex/tuzi-mj-image-prompts` 分支。当前源码包含 80 个 `page.tsx` 页面入口、456 个 API Route 文件和 151 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-08，`fix/production-artifact-gate-20261208` 分支。当前源码包含 80 个 `page.tsx` 页面入口、456 个 API Route 文件和 151 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -32,6 +32,8 @@
 | 测试 | Vitest、Playwright、TypeScript、ESLint | 脚本定义在 [package.json](web/package.json) |
 
 运行时有三个核心单元：`app`、`generation-worker`、`postgres`。浏览器只访问 `app`；Worker 不直连浏览器，也不加载完整 `.env`。它通过内部 HTTP 领取任务、发心跳并触发退款队列。
+
+生产宿主机不构建源码。正式发布与应急热修的镜像均从外部构建，使用[产物部署门禁](docs/incidents/2026-12-08-production-artifact-deploy.zh-CN.md)校验并切换 app/Worker。
 
 ## 目录职责
 

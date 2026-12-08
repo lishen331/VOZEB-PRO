@@ -1,0 +1,80 @@
+name: Production hotfix artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_sha:
+        description: "Full source SHA currently running in production (verify before dispatch)"
+        required: true
+        type: string
+      candidate_sha:
+        description: "Full reviewed, scoped hotfix commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  artifact:
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ inputs.baseline_sha }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      IMAGE_NAME: ghcr.io/lishen331/vozeb-pro
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source lineage and deployment topology
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE_SHA" && "$BASE_SHA" != "$CANDIDATE_SHA" ]]
+          git merge-base --is-ancestor "$BASE_SHA" "$CANDIDATE_SHA"
+          if ! git diff --quiet "$BASE_SHA" "$CANDIDATE_SHA" -- Dockerfile compose.production.yml .github/workflows scripts/production-artifact-deploy.py; then
+            echo 'Deployment topology changes require the formal release path.' >&2
+            exit 1
+          fi
+          git diff --stat "$BASE_SHA" "$CANDIDATE_SHA"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Check source
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm test
+          pnpm run format:check
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_NAME }}:hotfix-${{ env.CANDIDATE_SHA }}
+          labels: org.opencontainers.image.revision=${{ env.CANDIDATE_SHA }}
+          cache-from: type=gha,scope=production-amd64
+          cache-to: type=gha,mode=max,scope=production-hotfix-amd64
+      - name: Record reviewed artifact (does not deploy)
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          printf 'Image: `%s@%s`\n\nRevision: `%s`\n\nBaseline: `%s`\n\nCompose SHA-256: `%s`\n' "$IMAGE_NAME" "$DIGEST" "$CANDIDATE_SHA" "$BASE_SHA" "$(sha256sum compose.production.yml | cut -d ' ' -f 1)" >> "$GITHUB_STEP_SUMMARY"
