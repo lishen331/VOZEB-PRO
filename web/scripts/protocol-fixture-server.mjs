@@ -110,7 +110,19 @@ async function handleFixtureRequest({ request, response, url, body, tasks, reque
         const model = requestedModel(body, request.headers["content-type"] || "");
         if (shouldFailRequest(request, model)) return sendJson(response, model.includes("-fail") ? 400 : 503, { error: { message: "fixture text failure" } });
         const toolName = selectedToolName(payload);
-        const argumentsText = toolName ? JSON.stringify(toolArguments(toolName, payload)) : "协议测试文本返回成功";
+        const reverseParts = payload.messages?.at(-1)?.content;
+        const reverseImages = Array.isArray(reverseParts) && reverseParts.filter((part) => part.type === "image_url" && part.image_url?.url?.startsWith("data:image/jpeg;base64,"));
+        const argumentsText = toolName
+            ? JSON.stringify(toolArguments(toolName, payload))
+            : model === "e2e-video-reverse-vision" && reverseImages?.length
+              ? JSON.stringify({
+                    overview: "红蓝画面直接切换",
+                    shots: [
+                        { picture: "红色全屏", action: "静止", camera: "固定机位" },
+                        { picture: "蓝色全屏", action: "静止", camera: "固定机位" },
+                    ],
+                })
+              : "协议测试文本返回成功";
         if (payload.stream === true) return sendStructuredTextStream(response, path, toolName, argumentsText);
         if (path === "/responses") {
             return sendJson(response, 200, toolName ? { output: [{ type: "function_call", name: toolName, arguments: argumentsText }] } : { output_text: argumentsText });

@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-12-08。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **461** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-08。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **462** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -23,9 +23,9 @@
 
 ## 接口总览
 
-- Route 文件：**456**
-- 方法出现次数：DELETE 66、GET 235、HEAD 6、PATCH 64、POST 254、PUT 19
-- 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 5、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`one-click-film` 45、`points` 1、`practice` 31、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
+- Route 文件：**462**
+- 方法出现次数：DELETE 66、GET 240、HEAD 6、PATCH 64、POST 256、PUT 19
+- 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 5、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`oidc` 5、`one-click-film` 45、`points` 1、`practice` 32、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
 
 ## 按业务域索引
 
@@ -485,11 +485,11 @@
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/.well-known/openid-configuration` | 公开 | [route.ts](web/src/app/api/oidc/configuration/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 发现文档：查询（由 `next.config.ts` 重写到 `/api/oidc/configuration`） |
-| GET | `/.well-known/jwks.json` | 公开 | [route.ts](web/src/app/api/oidc/jwks/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 公钥集合：查询（由 `next.config.ts` 重写到 `/api/oidc/jwks`） |
-| GET | `/api/oidc/authorize` | 用户 | [route.ts](web/src/app/api/oidc/authorize/route.ts) | [session](web/src/lib/auth/session.ts)<br>[login-navigation](web/src/lib/login-navigation.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts) | PostgreSQL、Session Cookie | OIDC / 授权端点：查询，未登录先回登录页 |
-| POST | `/api/oidc/token` | 公开 | [route.ts](web/src/app/api/oidc/token/route.ts) | [oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、客户端密钥 | OIDC / 令牌端点：提交/执行，校验 PKCE 后签发 id_token |
-| GET | `/api/oidc/userinfo` | 公开 | [route.ts](web/src/app/api/oidc/userinfo/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | Bearer 令牌 | OIDC / 用户信息：查询 |
+| GET | `/api/oidc/authorize` | 用户 | [route.ts](web/src/app/api/oidc/authorize/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[login-navigation](web/src/lib/login-navigation.ts) | PostgreSQL、Session Cookie | 签发授权码，未登录时跳转到站点公开登录地址 |
+| GET | `/api/oidc/configuration` | 公开 | [route.ts](web/src/app/api/oidc/configuration/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | 读取 OIDC 发现文档，公开路径为 `/.well-known/openid-configuration` |
+| GET | `/api/oidc/jwks` | 公开 | [route.ts](web/src/app/api/oidc/jwks/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | 读取 OIDC 公钥集合，公开路径为 `/.well-known/jwks.json` |
+| POST | `/api/oidc/token` | 公开 | [route.ts](web/src/app/api/oidc/token/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、客户端密钥 | 校验 PKCE 并用一次性授权码换取令牌 |
+| GET | `/api/oidc/userinfo` | 公开 | [route.ts](web/src/app/api/oidc/userinfo/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Bearer 令牌 | 用访问令牌读取用户信息 |
 
 ### `one-click-film`（45）
 
@@ -547,7 +547,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/points` | 用户 | [route.ts](web/src/app/api/points/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、积分/商业事务 | 积分：查询 |
 
-### `practice`（31）
+### `practice`（32）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -582,6 +582,7 @@
 | DELETE, GET, POST | `/api/practice/sessions/[id]` | 混合 | [route.ts](web/src/app/api/practice/sessions/[id]/route.ts) | [practice-session-service](web/src/lib/server/practice-session-service.ts)<br>[generation-execution-policy](web/src/lib/server/generation-execution-policy.ts)<br>[practice-reference-authorization](web/src/lib/server/practice-reference-authorization.ts) | PostgreSQL | practice / sessions / 单项：查询、删除、提交/执行 |
 | GET | `/api/practice/stats` | 混合 | [route.ts](web/src/app/api/practice/stats/route.ts) | [practice-stats-service](web/src/lib/server/practice-stats-service.ts) | PostgreSQL | practice / stats：查询 |
 | GET, POST, PUT | `/api/practice/storyboard` | 混合 | [route.ts](web/src/app/api/practice/storyboard/route.ts) | [practice-access-service](web/src/lib/server/practice-access-service.ts)<br>[practice-storyboard-service](web/src/lib/server/practice-storyboard-service.ts)<br>[practice-storyboard-store](web/src/lib/server/practice-storyboard-store.ts) | PostgreSQL | practice / storyboard：查询、提交/执行、替换 |
+| GET, POST | `/api/practice/video-reverse-prompt` | 混合 | [route.ts](web/src/app/api/practice/video-reverse-prompt/route.ts) | [generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts)<br>[practice-access-service](web/src/lib/server/practice-access-service.ts)<br>[practice-video-reverse-service](web/src/lib/server/practice-video-reverse-service.ts) | PostgreSQL | 查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查 |
 
 ### `prompts`（1）
 

@@ -46,6 +46,8 @@ export class PracticeRepository {
                 ))
                 + (SELECT count(*) FROM image_completions)
                 + (SELECT count(*) FROM reverse_completions)
+                + (SELECT count(DISTINCT task_id) FROM generation_logs
+                   WHERE user_id = $1 AND school_id = $2 AND kind = 'text' AND status = 'success' AND practice_image_tool = 'video-reverse-prompt')
                 + (SELECT count(*) FROM practice_storyboard_drafts
                    WHERE user_id = $1 AND school_id = $2 AND jsonb_path_exists(draft, '$.results[*] ? (@.url.type() == "string" && @.url != "")'))
                 + (SELECT count(DISTINCT asset_json#>>'{metadata,directorDeskPractice,batchId}') FROM library_assets

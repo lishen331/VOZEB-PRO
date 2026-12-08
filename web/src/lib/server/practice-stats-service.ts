@@ -42,5 +42,8 @@ export async function getPracticeStats(user: PracticeActor) {
         if (asset.kind === "image" && batch?.schoolId === schoolId && typeof batch.batchId === "string") directorBatches.add(batch.batchId);
     }
     const sessions = await countFilePracticeSessions(scope, successfulImageTasks);
-    return { total: sessions + imageCompletions.size + reverse + storyboards + directorBatches.size };
+    const videoReverse = new Set(
+        logs.logs.filter((log) => log.userId === ownerUserId && log.schoolId === schoolId && log.kind === "text" && log.status === "success" && log.practiceImageTool === "video-reverse-prompt" && log.taskId).map((log) => log.taskId),
+    );
+    return { total: sessions + imageCompletions.size + reverse + storyboards + directorBatches.size + videoReverse.size };
 }

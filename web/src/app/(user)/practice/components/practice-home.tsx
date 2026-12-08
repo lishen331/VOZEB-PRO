@@ -15,6 +15,7 @@ import type { PracticeModuleKind, PracticeProjectKind } from "@/lib/practice-dom
 import type { IpReference } from "@/lib/ip-library-domain";
 import { PRACTICE_IMAGE_TOOL_ENTRIES } from "@/lib/practice-image-tools";
 import { STORYBOARD_PATH, STORYBOARD_TITLE } from "@/lib/practice-storyboard";
+import { VIDEO_REVERSE_PATH, VIDEO_REVERSE_TITLE, VIDEO_REVERSE_TOOL } from "@/lib/practice-video-reverse";
 import { GuideLink } from "@/components/onboarding/guide-link";
 import { ipReferenceFromQuery } from "@/components/ip-library/ip-reference-picker";
 import { practiceApi, type PracticeProjectSummary, type PracticeSession } from "@/services/api/practice";
@@ -45,7 +46,7 @@ export const PRACTICE_SINGLE_ENTRY = { title: "单项练习", description: "角�
  * 本地和 AI 工具各沿用自己的执行链路。
  */
 const practiceToolEntries: Array<{
-    id: "director-desk" | "multi-angle" | "reverse-prompt" | "local-edit" | "expression-reference" | "super-resolution" | "ai-outpainting" | "storyboard";
+    id: "director-desk" | "multi-angle" | "reverse-prompt" | "local-edit" | "expression-reference" | "super-resolution" | "ai-outpainting" | "storyboard" | typeof VIDEO_REVERSE_TOOL;
     title: string;
     description: string;
     icon: LucideIcon;
@@ -80,6 +81,15 @@ const practiceToolEntries: Array<{
         path: STORYBOARD_PATH,
         tag: "分镜 · AI 工具",
     },
+    {
+        id: VIDEO_REVERSE_TOOL,
+        title: VIDEO_REVERSE_TITLE,
+        description: "上传一段视频，学习画面、动作和运镜如何写成提示词。",
+        icon: Clapperboard,
+        accent: "violet",
+        path: VIDEO_REVERSE_PATH,
+        tag: "视频理解",
+    },
     ...PRACTICE_IMAGE_TOOL_ENTRIES.filter((tool) => tool.id !== "super-resolution").map((tool) => ({
         ...tool,
         icon: tool.id === "reverse-prompt" ? WandSparkles : tool.id === "local-edit" ? Brush : tool.id === "expression-reference" ? ScanFace : Maximize2,
@@ -87,7 +97,7 @@ const practiceToolEntries: Array<{
     })),
 ];
 
-const practiceToolOrder = ["storyboard", "reverse-prompt", "director-desk", "multi-angle", "expression-reference", "local-edit", "ai-outpainting"];
+const practiceToolOrder = ["storyboard", "reverse-prompt", "director-desk", "multi-angle", "expression-reference", "local-edit", "ai-outpainting", VIDEO_REVERSE_TOOL];
 export const PRACTICE_TOOL_ENTRIES = practiceToolEntries.sort((a, b) => practiceToolOrder.indexOf(a.id) - practiceToolOrder.indexOf(b.id));
 
 export const PRACTICE_MODULES: Array<{ module: PracticeModuleKind; title: string; description: string; icon: LucideIcon; accent: SubjectAccent }> = [

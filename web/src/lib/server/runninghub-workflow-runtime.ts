@@ -354,7 +354,7 @@ export function resolvePracticeGenerationCandidates(
     }
     if (context?.practiceImageTool) {
         const tool = context.practiceImageTool;
-        const vision = tool === "reverse-prompt";
+        const vision = tool === "reverse-prompt" || tool === "video-reverse-prompt";
         if (capability !== (vision ? "text" : "image") || requestedModel !== practiceCanvasVirtualModel(capability)) return [];
         const candidates = collectPracticePoolCandidates(settings, capability, vision ? "vision" : "image", "", true).filter((candidate) => supportsPracticeImageOperation(candidate, tool));
         return shufflePracticeCandidates(candidates);
@@ -376,7 +376,7 @@ function supportsPracticeImageOperation(candidate: ResolvedLogicalModel, tool: P
     const config = toSystemGenerationChannel(candidate);
     const advanced = config.advancedConfig;
     if (advanced?.protocol === "runninghub") return false;
-    if (tool === "reverse-prompt") return candidate.capabilityProfile?.supportsImageInput === true;
+    if (tool === "reverse-prompt" || tool === "video-reverse-prompt") return candidate.capabilityProfile?.supportsImageInput === true;
     if (tool === "reverse-prompt-trial") return !/(?:^|\/)images\/edits\/?$/i.test(advanced?.createPath || "");
     if (advanced?.supportsReferenceImage !== true || candidate.capabilityProfile?.supportsReferenceImage === false) return false;
     if (tool === "multi-angle" || tool === "expression-reference") return true;

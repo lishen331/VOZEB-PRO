@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-08，`develop` 分支。当前源码包含 80 个 `page.tsx` 页面入口、461 个 API Route 文件和 152 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-08，`codex/practice-video-reverse` 分支。当前源码包含 81 个 `page.tsx` 页面入口、462 个 API Route 文件和 152 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -426,3 +426,9 @@ flowchart LR
 - `/practice/ai-outpainting` 替换练习首页超分卡片（保留旧超分页面），用 `/api/practice/image-tools` 提交蒙版扩图与查阅本人当前学校的历史；结构化提示词与任务使用同一份指令，扩图成品在图片任务落盘前校验输出尺寸及新增区域是否留空，然后恢复原图区域。
 - `practice-local-edit-learning.tsx` 展示历史、选区与教学提示词；工作台按任务绑定原图、蒙版和成品。查看历史、填回提示词或恢复设置都不会自动发起生成或写入素材库。
 - 局部编辑宽屏按输入、结果、历史三栏排列；窄屏历史移到结果下方，始终独立于输入草稿。
+
+### 视频反推提示词
+
+- `/practice/video-reverse-prompt` 复用参考素材上传及当前存储配置。用户通过 `/api/practice/video-reverse-prompt` 提交和查询本人当前学校的任务。
+- 文本 Worker 从已登记的素材读取视频，用 FFmpeg 识别切镜和抽取关键帧，再调用练习图片理解模型。按原片时间范围校验逐镜结果，镜头分析保存在 `generation_tasks`，沿用其保留期限。累计练习从成功的 `generation_logs` 统计。
+- 已保存上游任务 ID 的异步分析超出自动查询时间后，历史记录保留「待检查」状态。页面通过 `POST /api/text-tasks/[id]` 检查原任务。

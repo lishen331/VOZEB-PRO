@@ -260,6 +260,10 @@ function Get-Boundary($route) {
     if ($path -match "image-tasks|video-tasks|video-generation-tasks|audio-tasks|text-tasks") { return "PostgreSQL、积分、模型上游、媒体" }
     if ($path -like "/api/agent/*") { return "PostgreSQL、生成任务、模型上游" }
     if ($path -like "/api/drama/*") { return "PostgreSQL、生成任务、FFmpeg、媒体" }
+    if ($path -in @("/api/oidc/configuration", "/api/oidc/jwks")) { return "环境变量" }
+    if ($path -eq "/api/oidc/authorize") { return "PostgreSQL、Session Cookie" }
+    if ($path -eq "/api/oidc/token") { return "PostgreSQL、客户端密钥" }
+    if ($path -eq "/api/oidc/userinfo") { return "PostgreSQL、Bearer 令牌" }
     if ($path -like "/api/auth/email-code*") { return "PostgreSQL、SMTP、限流" }
     if ($path -like "/api/auth/avatar*") { return "PostgreSQL、本地媒体或 S3" }
     if ($path -like "/api/auth/*") { return "PostgreSQL、Session Cookie、审计" }
@@ -272,6 +276,12 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
+    if ($route.path -eq "/api/oidc/configuration") { return '读取 OIDC 发现文档，公开路径为 `/.well-known/openid-configuration`' }
+    if ($route.path -eq "/api/oidc/jwks") { return '读取 OIDC 公钥集合，公开路径为 `/.well-known/jwks.json`' }
+    if ($route.path -eq "/api/oidc/authorize") { return "签发授权码，未登录时跳转到站点公开登录地址" }
+    if ($route.path -eq "/api/oidc/token") { return "校验 PKCE 并用一次性授权码换取令牌" }
+    if ($route.path -eq "/api/oidc/userinfo") { return "用访问令牌读取用户信息" }
+    if ($route.path -eq "/api/practice/video-reverse-prompt") { return '查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查' }
     if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性" }
     if ($route.path -eq "/api/agent/runs") { return "查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限" }
     if ($route.path -eq "/api/creative/conversations") { return "分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限" }
