@@ -43,7 +43,13 @@ export default function nextConfig(phase: string): NextConfig {
         },
         async rewrites() {
             return {
-                beforeFiles: [{ source: "/favicon.ico", destination: "/api/site-icon" }],
+                beforeFiles: [
+                    { source: "/favicon.ico", destination: "/api/site-icon" },
+                    // go-oidc 固定按 `${issuer}/.well-known/openid-configuration` 取发现文档，
+                    // 而 app 目录下不适合放点号目录，这里重写到 /api/oidc/* 的 Route Handler。
+                    { source: "/.well-known/openid-configuration", destination: "/api/oidc/configuration" },
+                    { source: "/.well-known/jwks.json", destination: "/api/oidc/jwks" },
+                ],
                 afterFiles: [],
                 fallback: [],
             };

@@ -8,6 +8,7 @@ import { POSTGRESQL_TEACHING_LESSON_PLANS_SCHEMA_SQL } from "./schema-teaching-l
 import { POSTGRESQL_TRIGGER_SCHEMA_SQL } from "./schema-triggers";
 import { DRAMA_LAB_SCHEMA_SQL } from "./schema-drama-lab";
 import { SCHEMA_CUSTOM_VOICES } from "./schema-custom-voices";
+import { SCHEMA_OIDC } from "./schema-oidc";
 
 import { REVERSE_PROMPT_HISTORY_SCHEMA_SQL } from "./schema-practice-reverse-prompt-history";
 import { practiceImageToolSql } from "./practice-stats-sql";
@@ -16,6 +17,7 @@ const FULL_ADMIN_PERMISSIONS_JSON = JSON.stringify(ALL_ADMIN_PERMISSIONS);
 
 export const POSTGRESQL_SCHEMA_SQL = `
 ${BINDING_VERIFICATION_SCHEMA_SQL}
+${SCHEMA_OIDC}
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version text PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now()
