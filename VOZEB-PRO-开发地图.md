@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-08，`main` 分支。当前源码包含 80 个 `page.tsx` 页面入口、452 个 API Route 文件和 149 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-08，`codex/develop-local-integration-20261208` 分支。当前源码包含 81 个 `page.tsx` 页面入口、463 个 API Route 文件和 152 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -127,7 +127,7 @@ flowchart TD
 
 ## API 分层与权限
 
-299 个 Route 文件分布在 41 个一级域。数量最多的是 `admin` 91、`school` 22、`public` 16、`drama-lab` 41、`teaching` 15、`auth` 13、`drama` 12、`billing` 11。完整列表见 [接口索引](VOZEB-PRO-接口索引.md)。
+各一级域的路由数量与完整列表见 [接口索引](VOZEB-PRO-接口索引.md)。
 
 权限分类不是目录规则，而是实现规则：
 
@@ -267,7 +267,7 @@ flowchart TD
 | 社区作品 | `published_works`、`published_work_*`、`user_follows`、`user_blocks`、`user_notifications` | Work Publication/Governance/Community Service |
 | 媒体与配置 | `local_media_assets`、`object_storage_settings`、`app_settings`、`system_model_channels` | Media Registry、Object Storage Repository、Settings Store；RunningHub 工作流版本保存在渠道 `advancedConfig.workflowConfigs`，无限练习按 `workflowCode` 直接调用工作流；`app_settings.practice_workflow_models` 已退役，归一化后恒为空对象，仅作为迁移残留列保留 |
 
-Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema-commercial-features.ts](web/src/lib/server/database/schema-commercial-features.ts) 和 [schema-triggers.ts](web/src/lib/server/database/schema-triggers.ts)。不要只加 TypeScript 类型而不更新 Schema，也不要把破坏性 SQL 塞进普通请求路径。
+Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema-commercial-features.ts](web/src/lib/server/database/schema-commercial-features.ts)、[schema-oidc.ts](web/src/lib/server/database/schema-oidc.ts) 和 [schema-triggers.ts](web/src/lib/server/database/schema-triggers.ts)。不要只加 TypeScript 类型而不更新 Schema，也不要把破坏性 SQL 塞进普通请求路径。
 
 ## 业务域导航
 
@@ -279,11 +279,19 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 | 图像/视频/音频/文本 | `/image`、`/video` | `/*-tasks`、`/video-generation-tasks` | 各类型 config/runtime/store/refund | 积分、Worker、模型、媒体 | 创建、轮询、取消、退款 |
 | Canvas | `/canvas` | `/api/canvas` | Canvas Project Service/Store、Canvas Video Job Service | `canvas_projects`、媒体登记、OSS | 普通画布 CRUD、所有权、短剧专属画布隔离、视频本机超分和补帧 |
 | 短剧 | `/drama`、`/drama-lab`、`/drama-canvas/[id]` | `/api/drama`、`/api/drama-lab` | Drama Project、Episode Canvas、Analysis、Render、Jianying | `drama_projects`、按集隔离的 `canvas_projects`、FFmpeg、生成任务 | 分析、版本、一集一画布、剧集切换、渲染、导出 |
-| 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
-| 提示词 | `/prompts`、`/my-prompts` | `/api/prompts`、`/api/my-prompts` | Auth Store/Prompt 数据 | PostgreSQL | 公开筛选、用户 CRUD |
-| 作品与社区 | `/works`、`/gallery`、分享页 | `/api/works`、`/api/public`、`/api/community` | Publication/Governance/Community | 作品版本、互动、媒体授权 | 发布、审核、互动、匿名读取 |
+| 素材与媒体 | `/assets` | `/api/library-assets`、`/api/reference-assets`、`/api/media-*` | Library/Reference/Media Service、School Domain Repository | 本地卷、对象存储、课程资料关系 | 我的素材按账号和类型分页，文本仅展示公共提示词收藏；上传、读取、删除引用保护；课程效果中的已发布课程资料按学校分配、授课关系和班级成员关系授权读取，历史资料缺少媒体登记时仍安全回读 |
+| 提示词 | `/prompts`、`/my-prompts`、`/admin?section=prompts` | `/api/prompts`、`/api/my-prompts`、`/api/admin/prompts/[id]` | Prompt Store、Prompts Repository | PostgreSQL | 公共列表仅显示已上架内容，后台可编辑、下架和恢复上架；详情显示缩略图，点击通过 `/api/public/prompt-images?format=original` 查看图库原件 |
+| 作品与社区 | `/works`、`/gallery`、分享页 | `/api/works`、`/api/public`、`/api/community` | Publication/Governance/Community | 作品版本、互动、媒体授权 | 发布、审核、互动、匿名读取；作品详情与分享页按 Agent 开关和账号权限显示做同款，独立创作入口和新生成提交复核访问权限 |
+| 官方作品批量运营 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/media`、`/api/admin/works/[id]/publish` | Official Work Import、Work Publication、Official Work Media | 复用永久媒体、作品和版本 | 新版十列 CSV 支持官方和模拟用户混合导入，共用作者名；模板说明随文件提供，按文件名关联媒体并幂等创建草稿；选中并确认后发布指定版本 |
+| 官方作品编辑与媒体选择 | `/admin?section=works` | `/api/admin/works/media`、`/api/admin/works/[id]` | Work Publication、Official Work Media | 作品当前版本、封面和媒体顺序 | 在独立弹窗跨页多选永久媒体；编辑抽屉在添加入口下方展示作品媒体，按作品详情恢复封面和顺序 |
+| 后台作品展示身份 | `/admin?section=works`、`/gallery`、`/share/[slug]` | `/api/admin/works`、`/api/admin/works/[id]`、`/api/public/gallery` | Work Publication、Public Work View | `published_work_versions.presentation_identity` | 保留实际发布来源及审计；已发布版本决定官方角标或模拟用户自填昵称的公开署名 |
+| 作品置顶与展示数据 | `/admin?section=works`、`/gallery` | `/api/admin/works/[id]/presentation`、`/api/public/gallery` | Work Governance、Work Publication、Work Community | `published_works` 置顶时间和展示计数偏移 | 默认列表和分页优先展示置顶作品；真实计数用于排序和统计；展示调整可恢复并记录审计；后台按置顶与展示调整状态在数据库筛选后分页 |
+| 删除官方草稿 | `/admin?section=works` | `/api/admin/works/[id]` | Work Publication | 草稿记录、版本及发布关联 | 内容管理员按确认版本删除从未发布的单条官方草稿；保留源媒体；记录审计 |
+| 批量下架与删除已下架作品 | `/admin?section=works` | `/api/admin/works`、`/api/admin/works/[id]/take-down`、`/api/admin/works/[id]` | Work Publication | 作品、版本、审核与互动 | 按当前页勾选，分别确认下架或永久删除；逐项校验确认时的状态并反馈成功与失败 |
 | 计费与增长 | `/billing` | `/api/billing`、`/api/cdk`、`/api/referrals` | Billing/Coupon/Promotion/Referral | 支付上游、积分事务 | 下单、回调、退款、幂等 |
 | 管理后台 | `/admin`（上游配置 / RunningHub 工作流） | `/api/admin`、`/api/admin/runninghub/workflows` | RunningHub Workflow Service/Test Service、各管理 Service | 渠道配置、generation_tasks、审计日志、RunningHub | 渠道只存凭据且固定无限练习用途；工作流按 workflowCode 直连；启用硬门槛（JSON + 映射 + 当前指纹测试成功 + 渠道启用）；独立测试 origin、敏感字段脱敏 |
+| 按学校范围调账 | `/admin?section=schools` | `/api/admin/schools/[id]/points-batches`、`/api/maintenance/school-points-batches/run` | School Points Batch Service、School Points Batch Repository、Points Wallet Service | `school_points_batches`、`school_points_batch_items`、`point_records` | 预览固定名单，支持增加、扣减和按执行时个人永久积分余额清零。平台管理员确认后发出入队通知。学校积分 Worker 通过 `?wait=1` 空闲等待，有积压时连续取单并逐账号提交，钱包与明细同事务 |
+| 学校成员积分 | `/admin?section=schools` | `/api/admin/schools/[id]/members`、`/api/admin/schools/[id]/members/[membershipId]/points-adjustments` | Admin School Member Points Service、Points Wallet Service | 成员、个人永久积分流水、审计日志 | 产教运营和财务管理双权限；批量调账事务、学校归属校验和请求幂等 |
 | 后台维护 | 无用户页面 | `/api/maintenance` | Recovery、Refund、Lifecycle | Worker/维护 Token | 未授权拒绝、领取幂等、心跳 |
 | 上游代理 | 创作页面间接使用 | `/api/ai/system`、`/api/generation-webhooks` | Channel Router、Proxy Policy | 模型渠道、Webhook | SSRF、凭据隔离、签名 |
 
@@ -372,10 +380,10 @@ flowchart LR
 - [Docker 部署](docs/content/docs/overview/docker.mdx)：官方 Compose 部署说明。
 
 
-### 多角度练习工作台
+### 多角度练习工作台与历史（2026-11-26）
 
-- `/practice/multi-angle`：首屏直接显示工作台，选图、示例、拖放和粘贴在左侧主体画面内；中间结果卡绑定对应机位提示词，右侧历史支持恢复主体和参数。
-- `/api/practice/sessions?history=multi-angle`：按租户和用户查询完整批次，使用现有 `input_json.multiAngle` 保存快照，不传入生成请求；没有数据库迁移。
+- `/practice/multi-angle`：桌面首屏为等大的操作台和结果区，加独立滚动的右侧历史栏。取景、示例、拖放和粘贴入口位于左侧主体画面内，实时取景位于操作画面右上角，结果卡内箭头切换图片与下方提示词。未上传时仍展示工作台，上传和示例入口置于左侧主体画面内；历史仍在右侧，窄屏通过顶部入口打开历史。
+- `/api/practice/sessions?history=multi-angle`：按学校和用户查询完整批次，使用 `practice_sessions.input_json.multiAngle` 存储界面快照，不进入生成请求。查看历史不会发起生成。
 
 ### 无限练习工作台（2026-09-08）
 
@@ -421,7 +429,15 @@ flowchart LR
 ### 局部编辑练习回看（2026-11-26）
 
 - `/practice/reverse-prompt` 在三栏工作台左栏提供历史抽屉入口。历史通过 `GET /api/practice/reverse-prompt/history` 和 `GET /api/practice/reverse-prompt/history/[id]` 按学校/账号只读查询；`practice_reverse_prompt_history` 和 `generation_tasks` 终态触发器保存分析与最近成功试生成快照，媒体保留与删除纳入既有素材引用流程。试生成请求仍只发文字。
+- 五项独立 AI 练习由服务端标记用途，按视觉输入、文生图、参考图编辑或原生蒙版能力从无限练习池随机路由，局部修改独立识别 MiniMax H3 和千问 2.1 的参考图编辑协议：提交原图与黑白引导，再在图片任务落盘前用原图恢复蒙版外像素；不把参考图能力等同于原生蒙版。AI 扩图另校验比例与分辨率。多角度首次生成和会话重试共用该规则，短剧工作流保持独立。
 - `/practice/local-edit` 通过 `GET /api/practice/image-tools` 获取当前学校内本人最近 5 条成功的局部编辑，沿用生成任务保留周期；查询在截取前筛选练习档案、工具、学校、所有者、状态和过期时间。
-- `/practice/ai-outpainting` 替换练习首页超分卡片（保留旧超分页面），用 `/api/practice/image-tools` 提交蒙版扩图与查阅本人当前学校的历史；结构化提示词与任务使用同一份指令，扩图成品在图片任务落盘前恢复原图区域。
+- `/practice/expression-reference` 通过 `GET /api/practice/image-tools?history=expression-reference` 读取当前学校内本人的表情练习快照，复用生成任务保留周期；提交由服务端根据已验证的框选和情绪设置组装业务提示词。
+- `/practice/ai-outpainting` 替换练习首页超分卡片（保留旧超分页面），用 `/api/practice/image-tools` 提交蒙版扩图与查阅本人当前学校的历史；结构化提示词与任务使用同一份指令，扩图成品在图片任务落盘前校验输出尺寸及新增区域是否留空，然后恢复原图区域。
 - `practice-local-edit-learning.tsx` 展示历史、选区与教学提示词；工作台按任务绑定原图、蒙版和成品。查看历史、填回提示词或恢复设置都不会自动发起生成或写入素材库。
 - 局部编辑宽屏按输入、结果、历史三栏排列；窄屏历史移到结果下方，始终独立于输入草稿。
+
+### 视频反推提示词
+
+- `/practice/video-reverse-prompt` 复用参考素材上传及当前存储配置。用户通过 `/api/practice/video-reverse-prompt` 提交和查询本人当前学校的任务。
+- 文本 Worker 从已登记的素材读取视频，用 FFmpeg 识别切镜和抽取关键帧，再调用练习图片理解模型。按原片时间范围校验逐镜结果，镜头分析保存在 `generation_tasks`，沿用其保留期限。累计练习从成功的 `generation_logs` 统计。
+- 已保存上游任务 ID 的异步分析超出自动查询时间后，历史记录保留「待检查」状态。页面通过 `POST /api/text-tasks/[id]` 检查原任务。

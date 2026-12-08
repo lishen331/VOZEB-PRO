@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, History, ImagePlus, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowLeft, History, Sparkles, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { Select } from "@/components/gamma-ui/gamma-ant-select";
@@ -24,6 +24,7 @@ import { listPracticeOutpainting, submitPracticeOutpainting } from "@/services/a
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
 import { parseServerMediaUrl } from "@/services/server-media-storage";
 import { PracticeAssetPicker } from "../components/practice-asset-picker";
+import { PRACTICE_SOURCE_SAMPLE, PracticeSourceUploadEmpty, usePracticeSourceDrop } from "../components/practice-source-upload";
 import { pollPracticeImageToolTask, PracticeImageToolTaskFailed, type PracticeImageToolTask } from "../components/practice-image-tool-task";
 
 const handles = [
@@ -57,6 +58,7 @@ export default function OutpaintingWorkbench() {
     const [saved, setSaved] = useState<Set<string>>(() => new Set());
     const [saving, setSaving] = useState(false);
     const file = useRef<HTMLInputElement>(null);
+    const sourceUploading = useRef(false);
     const stage = useRef<HTMLDivElement>(null);
     const drag = useRef<Drag | null>(null);
     const submission = useRef<Submission | null>(null);
@@ -105,8 +107,9 @@ export default function OutpaintingWorkbench() {
         setError("");
         setShowOriginal(false);
     }
-    async function upload(file?: File) {
-        if (!file || uploading || busy) return;
+    async function upload(file?: File | string) {
+        if (!file || sourceUploading.current || busy || generation.current) return;
+        sourceUploading.current = true;
         setUploading(true);
         setError("");
         try {
@@ -114,9 +117,12 @@ export default function OutpaintingWorkbench() {
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "图片上传失败");
         } finally {
+            sourceUploading.current = false;
             setUploading(false);
         }
     }
+    const sourceDrop = usePracticeSourceDrop(true, busy || uploading, upload);
+
     function updateSelection(next: OutpaintingSelection) {
         setSelection(next);
         setResult(undefined);
@@ -233,7 +239,11 @@ export default function OutpaintingWorkbench() {
                                 event.currentTarget.value = "";
                             }}
                         />
-                        <div ref={stage} className={`relative overflow-hidden rounded-xl border border-dashed border-[var(--gm-border-strong)] bg-[var(--gm-wash)]/40 ${source ? "h-[17rem]" : "h-56"}`}>
+                        <div
+                            ref={stage}
+                            {...sourceDrop.handlers}
+                            className={`relative overflow-hidden rounded-xl ${source ? "h-[17rem] border border-dashed border-[var(--gm-border-strong)] bg-[var(--gm-wash)]/40" : ""} ${sourceDrop.dragging ? "ring-2 ring-[var(--gm-accent)]" : ""}`}
+                        >
                             {source ? (
                                 <div
                                     aria-label="扩图范围"
@@ -292,10 +302,7 @@ export default function OutpaintingWorkbench() {
                                     ))}
                                 </div>
                             ) : (
-                                <button type="button" onClick={() => file.current?.click()} disabled={uploading} className="grid h-full w-full place-content-center justify-items-center gap-2 text-sm text-[var(--gm-text-2)]">
-                                    <ImagePlus className="size-6" />
-                                    {uploading ? "图片上传中…" : "点击上传一张图片"}
-                                </button>
+                                <PracticeSourceUploadEmpty blocked={busy || uploading} uploading={uploading} onChoose={() => file.current?.click()} onSample={() => void upload(PRACTICE_SOURCE_SAMPLE)} />
                             )}
                         </div>
                         <div className="flex flex-wrap justify-center gap-2">

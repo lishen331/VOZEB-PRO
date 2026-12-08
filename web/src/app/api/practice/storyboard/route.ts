@@ -48,7 +48,11 @@ export async function PUT(request: Request) {
         try {
             validateDraft(draft);
         } catch {
-            return failure("分镜草稿格式有误，请检查素材和分镜设置", 400);
+            return failure("草稿格式有误，请刷新后重试", 400);
+        }
+        if ((draft.plan?.boards.length ?? 0) > 1 || draft.prompts.length > 1 || draft.results.length > 1 || draft.jobs["board-1"] || draft.jobs["board-2"]) {
+            const existing = draft.stage === 4 ? await getStoryboard(scope, draft.id) : null;
+            if (existing?.stage !== 4 || (existing.plan?.boards.length ?? 0) <= 1) return failure("每次练习只生成一张九宫格", 400);
         }
         const saved = await saveStoryboard(scope, draft);
         return saved ? reply(saved) : failure("草稿已在其他页面更新，请重新打开", 409);
@@ -71,10 +75,10 @@ function validateDraft(draft: StoryboardDraft) {
     const isText = (value: unknown): value is string => typeof value === "string";
     const validUrl = (value: unknown, prefix: string) => isText(value) && value.startsWith(prefix) && !/[?#\\]/.test(value);
     if (!draft || !isStoryboardId(draft.id) || !Number.isSafeInteger(draft.revision) || draft.revision < 0 || ![0, 1, 2, 3, 4].includes(draft.stage)) throw new Error();
-    if (!["transition", "story"].includes(draft.mode) || ![0, 1, 2, 3].includes(draft.boardCount) || !isText(draft.brief) || !isText(draft.guidance)) throw new Error();
+    if (!["transition", "story"].includes(draft.mode) || !isText(draft.brief) || !isText(draft.guidance)) throw new Error();
     if (!Array.isArray(draft.assets) || draft.assets.length !== 2 || draft.assets.some((asset) => asset !== null && (!validUrl(asset?.url, "/api/reference-assets/permanent/") || !isText(asset.storageKey) || !isText(asset.mimeType)))) throw new Error();
-    if (draft.analysis !== undefined) readStoryboardAnalysis(draft.analysis);
-    if (draft.plan !== undefined) readStoryboardPlan(draft.plan, draft.mode, 0);
+    if (draft.analysis !== undefined) readStoryboardAnalysis(draft.analysis, draft.assets);
+    if (draft.plan !== undefined) readStoryboardPlan(draft.plan, 3);
     if (!Array.isArray(draft.prompts) || draft.prompts.length > 3 || draft.prompts.some((value) => !isText(value))) throw new Error();
     if (
         !Array.isArray(draft.results) ||

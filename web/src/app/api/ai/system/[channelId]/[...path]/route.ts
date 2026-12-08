@@ -35,6 +35,7 @@ import {
     systemAiRequestFingerprint,
 } from "@/lib/server/system-ai-billing";
 import { chargeGeneration, refundGenerationCharge } from "@/lib/server/generation-charge-service";
+import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
 import { resolveGenerationExecutionPolicy } from "@/lib/server/generation-execution-policy";
 import { isAgnesApiBaseUrl } from "@/lib/agnes-model-catalog";
 import { channelConnectionReady, protocolAuthHeaders, resolveChannelModelConfig } from "@/lib/channel-protocol-registry";
@@ -152,13 +153,14 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
     if (globalAdaptation === "responses-unsupported") return NextResponse.json({ error: "该 GlobalAiOpc 原生文本接口不支持 Responses，已切换 Chat 兼容回退。" }, { status: 404 });
     // 兔子异步图片复用 /v1/videos，按路径会被识别成视频计费；异步图片协议改为按绑定能力（image）计费。
     const asyncImageProtocol = modelConfig?.protocol === "modelbay-image-task" || modelConfig?.protocol === "tuzi-image-task";
+    const billingPayload = (modelConfig?.protocol || channel.advancedConfig?.protocol) === "wcapis-seedance" && !isMultipart ? wcapisVideoBillingPayload(readRequestBody(contentType, requestBody.pointsPayload)) : requestBody.pointsPayload;
     const pointsRequest =
-        (asyncImageProtocol ? null : classifyPointsRequest(request.method, apiFormat, path, contentType, requestBody.pointsPayload, settings.generationPointMultipliers)) ||
+        (asyncImageProtocol ? null : classifyPointsRequest(request.method, apiFormat, path, contentType, billingPayload, settings.generationPointMultipliers)) ||
         classifyConfiguredPointsRequest(
             request.method,
             path,
             contentType,
-            requestBody.pointsPayload,
+            billingPayload,
             channel.id,
             [
                 globalPreset?.createPath,
@@ -274,6 +276,8 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
         refundedPointsRemaining = refunded.personalPointsRemaining ?? null;
     };
     if (pointsRequest && executionPolicy.billingMode === "points") {
+        const fixedCost = executionProfile === "production" ? closedModelRequestPoints(access.logicalModelId, pointsRequest.usageKind, readRequestBody(contentType, billingPayload), settings.generationPointMultipliers) : undefined;
+        if (fixedCost === null) return NextResponse.json({ error: "该模型未配置此分辨率的积分价格，请选择其他分辨率" }, { status: 422 });
         try {
             chargeResult = await chargeGeneration({
                 userId,
@@ -284,6 +288,7 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
                 idempotencyKey: pointsIdempotencyKey!,
                 requestFingerprint: requestFingerprint!,
                 billingContext: verifiedBusinessRequest?.billingContext,
+                ...(fixedCost === undefined ? {} : { fixedCost }),
             });
         } catch (error) {
             if (isQuotaExceededError(error)) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -823,12 +828,32 @@ function readImageResolutionKey(payload: Record<string, unknown>) {
     return "auto";
 }
 
-function videoParameterMultiplier(payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+function wcapisVideoBillingPayload(payload: Record<string, unknown>) {
+    const metadata = payload.metadata;
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return payload;
+    return { ...payload, resolution: (metadata as Record<string, unknown>).resolution };
+}
+
+function videoBillingParams(payload: Record<string, unknown>) {
     const parameters = payload.parameters && typeof payload.parameters === "object" && !Array.isArray(payload.parameters) ? (payload.parameters as Record<string, unknown>) : {};
-    return (
-        multiplierValue(multipliers?.videoQuality, normalizeVideoQualityKey(payload.resolution_name || payload.resolution || payload.quality || payload.vquality || parameters.resolution || parameters.quality || parameters.resolution_name)) *
-        multiplierValue(multipliers?.videoSeconds, normalizeVideoSecondsKey(payload.duration || payload.seconds || parameters.durationSeconds || parameters.duration || parameters.seconds))
-    );
+    return {
+        resolution: payload.resolution_name || payload.resolution || payload.quality || payload.vquality || parameters.resolution || parameters.quality || parameters.resolution_name,
+        seconds: payload.duration || payload.seconds || parameters.durationSeconds || parameters.duration || parameters.seconds,
+    };
+}
+
+function videoParameterMultiplier(payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+    const { resolution, seconds } = videoBillingParams(payload);
+    return multiplierValue(multipliers?.videoQuality, normalizeVideoQualityKey(resolution)) * multiplierValue(multipliers?.videoSeconds, normalizeVideoSecondsKey(seconds));
+}
+
+function closedModelRequestPoints(model: string, kind: PointUsageKind, payload: Record<string, unknown>, multipliers?: GenerationPointMultipliers) {
+    if (kind === "image") return closedImagePoints(model, readImageResolutionKey(payload), payload.quality ?? nestedInput(payload).quality, readRequestCount(payload));
+    if (kind === "video") {
+        const { resolution, seconds } = videoBillingParams(payload);
+        return closedVideoPoints(model, resolution, seconds, multipliers?.videoSeconds?.["-1"]);
+    }
+    return undefined;
 }
 
 function multiplierValue(values: Record<string, number> | undefined, key: string) {
@@ -901,8 +926,12 @@ function targetUrl(baseUrl: string, apiFormat: "openai" | "gemini", path: string
         protocol === "modelbay-seedance" ||
         protocol === "tuzi-seedance" ||
         protocol === "mohui-seedance" ||
+        protocol === "wcapis-gpt-image" ||
+        protocol === "wcapis-nano-image" ||
+        protocol === "wcapis-seedance" ||
         protocol === "modelbay-image-task" ||
         protocol === "tuzi-image-task" ||
+        protocol === "tuzi-midjourney" ||
         protocol === "tuzi-suno" ||
         protocol === "qwen-tts" ||
         protocol === "volcengine-video" ||

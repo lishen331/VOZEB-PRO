@@ -199,7 +199,7 @@ function Read-RouteSource($route) {
 
 function Get-Access($route, [string]$source) {
     if ($route.domain -eq "admin") { return "管理员" }
-    if ($route.path -in @("/api/maintenance/billing-refunds/run", "/api/maintenance/generation-tasks/heartbeat", "/api/maintenance/generation-tasks/run")) { return "Worker" }
+    if ($route.path -in @("/api/maintenance/billing-refunds/run", "/api/maintenance/school-points-batches/run", "/api/maintenance/generation-tasks/heartbeat", "/api/maintenance/generation-tasks/run")) { return "Worker" }
     if ($route.domain -eq "maintenance") { return "维护" }
     if ($route.path -in @("/api/billing/webhooks/[provider]", "/api/generation-webhooks/[channelId]")) { return "Webhook" }
     if ($route.path -eq "/api/install/initialize") { return "混合" }
@@ -250,6 +250,7 @@ function Get-Boundary($route) {
     if ($path -like "/api/install/*") { return "PostgreSQL、安装令牌、加密配置" }
     if ($path -like "*/webhooks/*" -or $path -like "/api/generation-webhooks/*") { return "外部回调、签名校验、PostgreSQL 幂等记录" }
     if ($path -like "/api/maintenance/generation-tasks/*") { return "Worker Token、PostgreSQL、模型上游" }
+    if ($path -eq "/api/maintenance/school-points-batches/run") { return "Worker Token、PostgreSQL、个人积分流水" }
     if ($path -like "/api/maintenance/billing-refunds/*") { return "Worker Token、PostgreSQL、支付退款" }
     if ($path -like "/api/maintenance/*") { return "维护 Token、PostgreSQL" }
     if ($path -match "object-storage|generation-assets|generation-log-assets|reference-assets|media-assets|media-proxy|prompt-images|/avatar$|/media/") { return "PostgreSQL、本地媒体、S3 兼容存储" }
@@ -259,6 +260,10 @@ function Get-Boundary($route) {
     if ($path -match "image-tasks|video-tasks|video-generation-tasks|audio-tasks|text-tasks") { return "PostgreSQL、积分、模型上游、媒体" }
     if ($path -like "/api/agent/*") { return "PostgreSQL、生成任务、模型上游" }
     if ($path -like "/api/drama/*") { return "PostgreSQL、生成任务、FFmpeg、媒体" }
+    if ($path -in @("/api/oidc/configuration", "/api/oidc/jwks")) { return "环境变量" }
+    if ($path -eq "/api/oidc/authorize") { return "PostgreSQL、Session Cookie" }
+    if ($path -eq "/api/oidc/token") { return "PostgreSQL、客户端密钥" }
+    if ($path -eq "/api/oidc/userinfo") { return "PostgreSQL、Bearer 令牌" }
     if ($path -like "/api/auth/email-code*") { return "PostgreSQL、SMTP、限流" }
     if ($path -like "/api/auth/avatar*") { return "PostgreSQL、本地媒体或 S3" }
     if ($path -like "/api/auth/*") { return "PostgreSQL、Session Cookie、审计" }
@@ -271,6 +276,28 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
+    if ($route.path -eq "/api/oidc/configuration") { return '读取 OIDC 发现文档，公开路径为 `/.well-known/openid-configuration`' }
+    if ($route.path -eq "/api/oidc/jwks") { return '读取 OIDC 公钥集合，公开路径为 `/.well-known/jwks.json`' }
+    if ($route.path -eq "/api/oidc/authorize") { return "签发授权码，未登录时跳转到站点公开登录地址" }
+    if ($route.path -eq "/api/oidc/token") { return "校验 PKCE 并用一次性授权码换取令牌" }
+    if ($route.path -eq "/api/oidc/userinfo") { return "用访问令牌读取用户信息" }
+    if ($route.path -eq "/api/practice/video-reverse-prompt") { return '查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查' }
+    if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性" }
+    if ($route.path -eq "/api/agent/runs") { return "查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限" }
+    if ($route.path -eq "/api/creative/conversations") { return "分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结增加、扣减或清零的积分预览名单，也可分页查询已确认批次" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
+    if ($route.path -eq "/api/admin/prompts/[id]") { return "编辑公共提示词，按 published 上架或下架，以及删除记录" }
+    if ($route.path -eq "/api/public/prompt-images") { return "读取提示词封面缩略图；format=original 返回原图" }
+    if ($route.path -eq "/api/prompts") { return "分页、筛选或随机读取已上架公共提示词" }
+    if ($route.path -eq "/api/library-assets") { return "分页查询或保存本人素材；view=my-assets 在分页前仅纳入来自公共提示词库的文本收藏及媒体素材" }
+    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，`?wait=1` 支持空闲等待入队通知，逐账号提交并恢复待处理明细" }
+    if ($route.path -eq "/api/admin/schools/[id]/members") { return "按学校分页查询成员；批量调整所选成员个人永久积分并记录流水" }
+    if ($route.path -eq "/api/admin/works") { return "按来源、置顶与展示调整状态组合查询作品并分页；创建官方或模拟用户草稿，批量导入按行携带展示身份、作者名及幂等标识" }
+    if ($route.path -eq "/api/admin/works/[id]") { return "读取官方作品当前版本、封面和有序媒体；更新官方草稿、展示身份及模拟用户昵称，或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间" }
+    if ($route.path -eq "/api/admin/works/[id]/take-down") { return "下架当前线上版本并审计；批量操作校验确认时的线上版本 ID" }
+    if ($route.path -eq "/api/admin/works/[id]/presentation") { return "置顶或取消置顶；设置或恢复观看与点赞展示数，并记录调整原因及前后数值" }
+    if ($route.path -eq "/api/admin/works/[id]/publish") { return "发布官方作品的当前版本；分批发布额外验证预览时的版本更新时间" }
     if ($route.path -eq "/api/video-tasks") { return "已停用旧视频任务入口：固定返回 410" }
     if ($route.path -eq "/api/install/initialize") { return "使用一次性安装令牌初始化 PostgreSQL 表结构" }
     $segments = @($route.path.Substring(5).Split("/"))

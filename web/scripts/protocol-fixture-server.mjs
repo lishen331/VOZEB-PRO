@@ -110,7 +110,19 @@ async function handleFixtureRequest({ request, response, url, body, tasks, reque
         const model = requestedModel(body, request.headers["content-type"] || "");
         if (shouldFailRequest(request, model)) return sendJson(response, model.includes("-fail") ? 400 : 503, { error: { message: "fixture text failure" } });
         const toolName = selectedToolName(payload);
-        const argumentsText = toolName ? JSON.stringify(toolArguments(toolName, payload)) : "协议测试文本返回成功";
+        const reverseParts = payload.messages?.at(-1)?.content;
+        const reverseImages = Array.isArray(reverseParts) && reverseParts.filter((part) => part.type === "image_url" && part.image_url?.url?.startsWith("data:image/jpeg;base64,"));
+        const argumentsText = toolName
+            ? JSON.stringify(toolArguments(toolName, payload))
+            : model === "e2e-video-reverse-vision" && reverseImages?.length
+              ? JSON.stringify({
+                    overview: "红蓝画面直接切换",
+                    shots: [
+                        { picture: "红色全屏", action: "静止", camera: "固定机位" },
+                        { picture: "蓝色全屏", action: "静止", camera: "固定机位" },
+                    ],
+                })
+              : "协议测试文本返回成功";
         if (payload.stream === true) return sendStructuredTextStream(response, path, toolName, argumentsText);
         if (path === "/responses") {
             return sendJson(response, 200, toolName ? { output: [{ type: "function_call", name: toolName, arguments: argumentsText }] } : { output_text: argumentsText });
@@ -201,6 +213,19 @@ async function handleFixtureRequest({ request, response, url, body, tasks, reque
     if (request.method === "POST" && path === "/custom/images") {
         if (requestsLayeredOutput(body)) return sendJson(response, 200, { data: { layers: [`${url.origin}/media/fixture.png?layer=1`, `${url.origin}/media/fixture.png?layer=2`] } });
         return sendJson(response, 200, { data: { image_url: `${url.origin}/media/fixture.png` } });
+    }
+
+    if (request.method === "POST" && path === "/mj/submit/imagine") {
+        const payload = jsonBody(body);
+        if (typeof payload.prompt !== "string" || Object.keys(payload).length !== 1) return sendJson(response, 400, { code: 3, description: "Expected only prompt" });
+        const id = nextTaskId("midjourney");
+        tasks.set(id, { kind: "midjourney" });
+        return sendJson(response, 200, { code: 1, result: id });
+    }
+    const midjourneyId = path.match(/^\/mj\/task\/([^/]+)\/fetch$/)?.[1];
+    if (request.method === "GET" && midjourneyId) {
+        if (tasks.get(decodeURIComponent(midjourneyId))?.kind !== "midjourney") return sendJson(response, 404, { description: "Task not found" });
+        return sendJson(response, 200, { status: "SUCCESS", imageUrl: `${url.origin}/media/fixture.png` });
     }
 
     // ModelBay 异步图片：参数必须放在 input 内，形状与 2026-10-09 实测响应一致。

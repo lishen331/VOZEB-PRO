@@ -114,7 +114,7 @@ describe("active protocols through persisted admin settings and the system proxy
         expectProxyRequests(channel, operation.createPath, model, false);
     });
 
-    it.each(IMAGE_PROTOCOLS)("routes $id text-to-image and image-to-image through its configured upstream contract", async (definition) => {
+    it.each(IMAGE_PROTOCOLS)("routes $id supported image modes through its configured upstream contract", async (definition) => {
         const model = protocolModel(definition, "image");
         const operation = protocolOperation(definition, "image", model);
         const advancedConfig = protocolAdvancedConfig(definition.id, operation, model);
@@ -123,6 +123,7 @@ describe("active protocols through persisted admin settings and the system proxy
         const generated = await runImage(imageTask(channel, false), definition.id);
         await expectImageResult(generated);
         expectProxyRequests(channel, operation.createPath, model, false);
+        if (operation.supportsReferenceImage === false) return;
 
         fixture.requests.splice(0);
         const edited = await runImage(imageTask(channel, true), definition.id);
@@ -412,7 +413,7 @@ function imageTask(channel: ProxyChannel, edit: boolean): ImageTask {
                       id: "reference",
                       name: "reference.png",
                       type: "image/png",
-                      dataUrl: protocol === "yumeng" ? `${fixtureOrigin}/media/fixture.png` : ["sub2api", "custom", "modelbay-image-task"].includes(protocol) ? "https://cdn.example.com/reference.png" : PNG_DATA_URL,
+                      dataUrl: protocol === "yumeng" ? `${fixtureOrigin}/media/fixture.png` : ["sub2api", "custom", "modelbay-image-task", "tuzi-midjourney"].includes(protocol) ? "https://cdn.example.com/reference.png" : PNG_DATA_URL,
                   },
               ]
             : [],
@@ -420,7 +421,7 @@ function imageTask(channel: ProxyChannel, edit: boolean): ImageTask {
 }
 
 async function runImage(task: ImageTask, protocol: SystemChannelProtocol) {
-    const declarative = protocol === "agnes" || protocol === "custom" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task";
+    const declarative = protocol === "agnes" || protocol === "custom" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task" || protocol === "tuzi-midjourney";
     const submitted = declarative ? await runCustomImageTask(task, INTERNAL_ORIGIN, fixtureOrigin, "", true) : await runOpenAiImageTask(task, INTERNAL_ORIGIN, fixtureOrigin, "", true);
     return submitted.pending ? pollCustomImageTask(task, submitted.pending.id, submitted.pending.mediaBaseUrl, submitted.pending.pollBaseUrl, "", true) : submitted;
 }
@@ -462,7 +463,8 @@ function expectProxyRequests(channel: ProxyChannel, createPath: string | undefin
     const body = request.body.toString(request.contentType.includes("multipart/form-data") ? "latin1" : "utf8");
     expect(request.path).toBe(upstreamPath(channel.upstreamBaseUrl, createPath.replace(":model", model)));
     expect(request.body.byteLength).toBeGreaterThan(0);
-    expect(decodeURIComponent(request.path).includes(model) || body.includes(model)).toBe(true);
+    if (createPath === "/mj/submit/imagine") expect(JSON.parse(body)).toEqual({ prompt: referenceRequired ? expect.stringMatching(/^https:\/\/cdn\.example\.com\/reference\.png\s/) : expect.any(String) });
+    else expect(decodeURIComponent(request.path).includes(model) || body.includes(model)).toBe(true);
     expect(request.headers["idempotency-key"]).toBeTruthy();
     expect(request.headers["x-client-request-id"]).toBeTruthy();
     Object.entries(channel.expectedAuthHeaders).forEach(([key, value]) => expect(request.headers[key.toLowerCase()]).toBe(value));

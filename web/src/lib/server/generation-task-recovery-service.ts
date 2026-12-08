@@ -526,7 +526,7 @@ async function processTextLease(lease: GenerationTaskLease, workerId: string, or
             return "completed";
         }
         if (step.state === "failed") {
-            if (step.retryReason === "upstream_failed") {
+            if (!userRequested && step.retryReason === "upstream_failed") {
                 const retry = await prepareTextTaskAutomaticRetry(task, step.error);
                 if (retry) {
                     await releaseGenerationTaskLease(

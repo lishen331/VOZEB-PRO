@@ -1,6 +1,8 @@
 import type { DramaAssetReference, DramaProject, DramaShot } from "../types";
 import type { useEffectiveConfig } from "@/stores/use-config-store";
 import { resolveDramaGenerationSize } from "@/lib/drama-image-size";
+import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
+import { imageResolutionBillingKey } from "@/lib/image-generation-params";
 import type { ReferenceImage } from "@/types/image";
 import type { VideoReferenceRole } from "@/lib/video-reference-contract";
 
@@ -40,6 +42,15 @@ export function dramaGenerationSize(project: DramaProject, prompt: string, refer
 
 export function estimateTaskPoints(config: ReturnType<typeof useEffectiveConfig>, type: "image" | "video" | "audio", duration = 5) {
     const model = type === "image" ? config.imageModel || config.model : type === "video" ? config.videoModel || config.model : config.audioModel;
+    if (config.apiSource === "system") {
+        const exact =
+            type === "image"
+                ? closedImagePoints(model, config.size?.trim().toLowerCase() === "auto" ? "auto" : imageResolutionBillingKey({ model, resolution: config.imageResolution, quality: config.quality, size: config.size }), config.quality, 1)
+                : type === "video"
+                  ? closedVideoPoints(model, config.vquality, duration, config.generationPointMultipliers.videoSeconds["-1"])
+                  : undefined;
+        if (exact !== undefined) return exact === null ? Number.NaN : exact;
+    }
     const base = Number(config.modelPointCosts[model] || 0);
     if (type === "image") return Number((base * (config.generationPointMultipliers.imageQuality[config.quality] || 1)).toFixed(2));
     if (type === "video") {

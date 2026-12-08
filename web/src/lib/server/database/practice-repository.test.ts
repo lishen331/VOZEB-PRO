@@ -288,6 +288,7 @@ describe("PracticeRepository PostgreSQL", () => {
         await repository.createPracticeSession({
             id: sessionId,
             userId: userOne,
+            schoolId: "school-one",
             projectKind: "canvas",
             module: "script",
             title: "并发重试",

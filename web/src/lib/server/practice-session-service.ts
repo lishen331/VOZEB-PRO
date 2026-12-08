@@ -24,7 +24,6 @@ import { normalizeIpReferences, recordIpReferenceUsage, validateIpReferences } f
 import type { RunningHubWorkflowCode, RunningHubWorkflowConfig } from "@/lib/auth/store-types";
 import type { RunningHubWorkflowInputField } from "@/lib/auth/store-types";
 import { resolveEnabledWorkflow, runningHubWorkflowConfigFingerprint } from "./runninghub-workflow-domain";
-import { resolvePracticeCanvasPoolCandidates } from "./runninghub-workflow-runtime";
 
 export type PracticeSessionCreateInput = {
     module: PracticeModuleKind;
@@ -52,6 +51,7 @@ export type PracticeTaskDispatchInput = {
     clientRequestId: string;
     projectKind: PracticeProjectKind;
     workflow?: RunningHubWorkflowConfig;
+    practiceImageTool?: "multi-angle";
 };
 
 export type PracticeTaskDispatchResult = { taskId: string; taskType: "text" | "image" | "video" | "audio"; queued?: boolean };
@@ -212,11 +212,19 @@ async function dispatchQueuedSession(
         throw error;
     }
     const ipReferences = references.filter((reference): reference is IpReference => reference.type === "ip");
+    const multiAngle =
+        claimed.projectKind === "canvas" &&
+        claimed.module === "storyboard-image" &&
+        !claimed.workflowCode &&
+        storedInput.workflowCode === "gamaimage" &&
+        references.some((reference) => reference.type === "asset" && reference.inputKey === "referenceImage");
     let model: PracticeModelResolution;
     try {
         await validateIpReferences(scopeValues(scope).ownerUserId, ipReferences);
         if (ipReferences.length) await recordIpReferenceUsage(scopeValues(scope).ownerUserId, { targetType: "practice", targetId: claimed.id, references: ipReferences });
-        model = preflightModel || (claimed.workflowCode ? await resolveModel(claimed.module, claimed.selectedLogicalModelId, claimed.workflowCode) : await resolveModel(claimed.module, claimed.selectedLogicalModelId));
+        model = multiAngle
+            ? { logicalModelId: "gamaimage", capability: "image" }
+            : preflightModel || (claimed.workflowCode ? await resolveModel(claimed.module, claimed.selectedLogicalModelId, claimed.workflowCode) : await resolveModel(claimed.module, claimed.selectedLogicalModelId));
     } catch (error) {
         await store.update(scope, claimed.id, { status: "failed", errorCode: publicErrorCode(error, "PRACTICE_MODEL_UNAVAILABLE"), errorMessage: publicErrorMessage(error, "PRACTICE_MODEL_UNAVAILABLE") });
         throw error;
@@ -235,6 +243,7 @@ async function dispatchQueuedSession(
             logicalModelId: model.logicalModelId,
             clientRequestId,
             projectKind: claimed.projectKind,
+            ...(multiAngle ? { practiceImageTool: "multi-angle" as const } : {}),
             ...(model.workflow ? { workflow: model.workflow } : {}),
         });
     } catch (error) {
@@ -464,12 +473,11 @@ async function defaultResolveModel(module: PracticeModuleKind, requestedLogicalM
 }
 
 export function resolvePracticeModelFromSettings(settings: Awaited<ReturnType<typeof getAuthSettings>>, module: PracticeModuleKind, requestedLogicalModelId?: string, requestedWorkflowCode?: string): PracticeModelResolution {
-    // 多角度练习走画布 image 池：随机命中任一 open-source-practice image 渠道，
-    // 不走 RunningHub workflow 匹配路径，行为与画布 gamaimage 一致。
-    if (module === "storyboard-image" && (!requestedWorkflowCode || requestedWorkflowCode === "gamaimage") && (requestedLogicalModelId || "").trim().toLowerCase() === "gamaimage") {
-        if (!resolvePracticeCanvasPoolCandidates(settings, "image").length) throw new PracticeServiceError("练习 image 池暂无可用渠道", 503, "PRACTICE_MODEL_UNAVAILABLE");
+    // Do not pin a concrete model before checking the reference-edit capability in the task router.
+    if (module === "storyboard-image" && requestedWorkflowCode === "gamaimage" && requestedLogicalModelId?.trim().toLowerCase() === "gamaimage") {
         return { logicalModelId: "gamaimage", capability: "image" };
     }
+    if (requestedLogicalModelId?.trim().toLowerCase() === "gamaimage") throw new PracticeServiceError("当前练习模块没有可用的开源模型", 503, "PRACTICE_MODEL_UNAVAILABLE");
     const capability = module === "script" ? "text" : module === "storyboard-video" ? "video" : module === "dubbing" || module === "music" ? "audio" : "image";
     const expectedCode =
         requestedWorkflowCode ||

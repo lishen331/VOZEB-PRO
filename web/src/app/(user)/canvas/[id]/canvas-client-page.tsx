@@ -561,6 +561,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
     );
     const selectedContainerIds = useMemo(() => nodes.filter((node) => node.type === CanvasNodeType.Container && selectedNodeIds.has(node.id)).map((node) => node.id), [nodes, selectedNodeIds]);
     const contextMenuNode = contextMenu?.type === "node" ? nodes.find((node) => node.id === contextMenu.nodeId) : undefined;
+    const workbenchHref = executionProfile === "open-source-practice" ? "/practice" : "/canvas";
     if (!projectLoaded) return <CanvasRefreshShell />;
     return (
         <main className="flex h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden" style={{ background: theme.canvas.backdrop, color: theme.node.text }}>
@@ -574,7 +575,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
                     void loadProject(id).catch(() => undefined);
                     router.push(`/canvas/${id}`);
                 }}
-                onOpenProjects={() => router.push("/canvas")}
+                onOpenProjects={() => router.push(workbenchHref)}
                 onCreateProject={createAndOpenProject}
                 onInsertAsset={handleAssetInsert}
                 onInsertPrompt={insertAssistantText}
@@ -595,7 +596,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
                     onRetrySave={() => retryProjectSave(projectId)}
                     canUndo={historyState.canUndo}
                     canRedo={historyState.canRedo}
-                    onWorkbench={() => router.push("/canvas")}
+                    onWorkbench={() => router.push(workbenchHref)}
                     onDeleteProject={deleteCurrentProject}
                     onImportImage={() => handleUploadRequest()}
                     onUndo={undoCanvas}

@@ -11,7 +11,7 @@ async function request<T>(url: string, options?: RequestInit) {
 
 function send(method: "PUT" | "POST", input: unknown, signal?: AbortSignal) {
     const body = JSON.stringify(input);
-    return { method, body, signal, keepalive: method === "PUT" && new Blob([body]).size < 64 * 1024, headers: { "Content-Type": "application/json" } };
+    return { method, body, signal, keepalive: new Blob([body]).size < 64 * 1024, headers: { "Content-Type": "application/json" } };
 }
 
 export const storyboardApi = {
@@ -41,7 +41,10 @@ async function taskStatus(task: StoryboardTask, signal: AbortSignal, recover = f
         ...(recover && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recover" }) }),
     });
     const payload = (await response.json().catch(() => ({}))) as { task?: TaskStatus; error?: string };
-    if (!response.ok || !payload.task) throw new StoryboardTaskError(payload.error || "查询原任务失败，请稍后查看", false, recover);
+    if (!response.ok || !payload.task) {
+        const missingTextTask = !recover && task.type === "text" && response.status === 404;
+        throw new StoryboardTaskError(payload.error || "查询原任务失败，请稍后查看", missingTextTask, recover);
+    }
     return payload.task;
 }
 

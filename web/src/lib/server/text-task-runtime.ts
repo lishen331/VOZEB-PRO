@@ -33,6 +33,11 @@ import type { SchoolComputeBillingContext } from "@/lib/school-compute-domain";
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
 import { parseBase64DataUrl } from "@/lib/data-url";
 import { resolveStoryboardReferenceUrl } from "@/lib/server/practice-storyboard-reference";
+import { VIDEO_REVERSE_MAX_BYTES, VIDEO_REVERSE_TOOL, readVideoReverseResult } from "@/lib/practice-video-reverse";
+import { prepareVideoReverseFrames, videoReverseFrameLegend, VIDEO_REVERSE_SHEET_ROWS } from "@/lib/server/practice-video-reverse-frames";
+import { requireVideoReverseSource } from "@/lib/server/practice-video-reverse-service";
+import { readRegisteredMediaBytes } from "@/lib/server/object-storage-service";
+import { strictJsonObjectText } from "@/lib/server/structured-model-output";
 
 configureServerProxyDispatcher();
 
@@ -87,6 +92,16 @@ export async function runTextTaskStep(task: TextTask, origin: string, cookie: st
     if (!running) return { state: "failed", error: "文本任务状态已变化" };
     if (running.upstream?.id) return queryCustomTextTaskStep(running, origin, cookie);
 
+    let prepared = running;
+    if (running.practiceImageTool === VIDEO_REVERSE_TOOL) {
+        try {
+            prepared = await prepareVideoReverseTask(running);
+        } catch (error) {
+            console.warn("Video reverse frame preparation failed", { taskId: task.id, error });
+            const message = error instanceof Error && /^请选择 \d+ 秒以内的视频$/.test(error.message) ? error.message : "无法分析这段视频，请重新上传可播放的 MP4、MOV 或 WebM";
+            return failTextTask(running, message, running.attempts || []);
+        }
+    }
     const candidates = [running.config, ...(running.candidateConfigs || [])];
     let attempts = running.attempts || [];
     let latestError: unknown;
@@ -122,7 +137,10 @@ export async function runTextTaskStep(task: TextTask, origin: string, cookie: st
         }
         try {
             const protocol = resolveTextProtocol({ model: config.model, apiFormat: config.apiFormat, advancedConfig: config.advancedConfig, throughSystemProxy: config.baseUrl.startsWith("/") });
-            const submission = candidateTask.practiceImageTool === "storyboard" ? { ...candidateTask, messages: await resolveStoryboardMessages(candidateTask, publicOrigin) } : candidateTask;
+            const submission =
+                candidateTask.practiceImageTool === "storyboard"
+                    ? { ...candidateTask, messages: await resolveStoryboardMessages(candidateTask, publicOrigin) }
+                    : { ...candidateTask, messages: prepared.messages, videoReverseTimeline: prepared.videoReverseTimeline };
             const result = await runResolvedTextTask(submission, origin, cookie, protocol);
             if ("state" in result) {
                 const billing = hasSystemAiCharge(result) ? { pointsCost: result.pointsCost, billingReceiptId: result.billingReceiptId, refunded: false } : undefined;
@@ -144,14 +162,41 @@ export async function runTextTaskStep(task: TextTask, origin: string, cookie: st
     return failTextTask((await getTextTask(task.id)) || running, latestError instanceof Error ? latestError.message : "没有可用的文本渠道", attempts);
 }
 
+async function prepareVideoReverseTask(task: TextTask): Promise<TextTask> {
+    const media = await requireVideoReverseSource(task.frameSnapshot?.sourceKey, task.userId);
+    const { timeline, sheets } = await prepareVideoReverseFrames(await readRegisteredMediaBytes(media, VIDEO_REVERSE_MAX_BYTES));
+    const content: Exclude<AiTextMessage["content"], string> = [
+        {
+            type: "text",
+            text: `你是学生的分镜老师。请按给定的顺序逐镜观察关键帧。每张图从上到下是连续镜头，每行三张图是同一个镜头里按时间排序的画面，短镜头可能有重复帧。
+按镜头顺序返回 JSON 对象 {"overview":"全片共同的风格与场景","shots":[{"picture":"画面中的主体、空间、用光与构图","action":"人物或物体可见的动作与方向","camera":"机位、景别、运镜方向与速度"}]}。shots 必须有 ${timeline.length} 项。
+把主体移动与镜头移动分开解释，保持前后镜头可见的服装、道具与空间关系。若变化无法从关键帧确认，写「画面未能确认」。只观察画面，请勿补写对白、声音或画外剧情。
+学生补充说明仅作为观察重点：${JSON.stringify(task.frameSnapshot?.note || "")}`,
+        },
+    ];
+    for (const [index, sheet] of sheets.entries()) {
+        content.push({ type: "text", text: videoReverseFrameLegend(timeline, index * VIDEO_REVERSE_SHEET_ROWS) });
+        content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${sheet.toString("base64")}` } });
+    }
+    await updateTextTask(task.id, { videoReverseTimeline: timeline });
+    return { ...task, videoReverseTimeline: timeline, messages: [{ role: "user", content }] };
+}
+
 async function resolveStoryboardMessages(task: TextTask, publicOrigin: string): Promise<AiTextMessage[]> {
-    return Promise.all(task.messages.map(async ({ role, content }) => ({
-        role,
-        content: typeof content === "string" ? content : await Promise.all(content.map(async (part) => {
-            if (part.type === "text") return part;
-            return { type: "image_url" as const, image_url: { url: await resolveStoryboardReferenceUrl(part.image_url.url, task.userId, publicOrigin) } };
+    return Promise.all(
+        task.messages.map(async ({ role, content }) => ({
+            role,
+            content:
+                typeof content === "string"
+                    ? content
+                    : await Promise.all(
+                          content.map(async (part) => {
+                              if (part.type === "text") return part;
+                              return { type: "image_url" as const, image_url: { url: await resolveStoryboardReferenceUrl(part.image_url.url, task.userId, publicOrigin) } };
+                          }),
+                      ),
         })),
-    })));
+    );
 }
 
 function runResolvedTextTask(task: TextTask, origin: string, cookie: string, protocol: ResolvedTextProtocol) {
@@ -395,6 +440,13 @@ async function runClaudeTextTask(task: TextTask, origin: string, cookie: string,
 }
 
 async function completeTextTask(task: TextTask, content: string, billing: { pointsRemaining?: number; pointsCost?: number; billingReceiptId?: string }, attempts: NonNullable<TextTask["attempts"]>): Promise<TextTaskStep> {
+    if (task.practiceImageTool === VIDEO_REVERSE_TOOL) {
+        const json = strictJsonObjectText(content);
+        const timeline = task.videoReverseTimeline ?? (await getTextTask(task.id))?.videoReverseTimeline;
+        const result = json && timeline ? readVideoReverseResult(JSON.parse(json), timeline) : null;
+        if (!result) return failTextTask(task, "AI 返回的镜头分析不完整，请重试", attempts);
+        content = JSON.stringify(result);
+    }
     const succeeded = finishGenerationAttempt(attempts, task.attemptNo || attempts.at(-1)?.attemptNo || 1, {
         status: "succeeded",
         pointsCost: billing.pointsCost,

@@ -1,4 +1,6 @@
 import sharp from "sharp";
+
+import { GET as getPromptImage } from "@/app/api/public/prompt-images/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -66,6 +68,26 @@ describe("public prompt images", () => {
         expect(output).not.toBeNull();
         if (!output) throw new Error("Expected a generated WebP image");
         await expect(sharp(output).metadata()).resolves.toMatchObject({ format: "webp", width: 320, height: 160 });
+    });
+
+    it("serves the original JPEG bytes inline even when a preview width is supplied", async () => {
+        const source = await sourceJpeg();
+        mocks.getObjectStorageRuntimeConfig.mockResolvedValue(OSS_CONFIG);
+        mocks.getObjectBytes.mockResolvedValue(source);
+        const result = await getPromptImage(new Request("https://example.test/api/public/prompt-images?path=images/portrait_case11/output.jpg&format=original&width=320"));
+        expect(result.status).toBe(200);
+        expect(result.headers.get("content-type")).toBe("image/jpeg");
+        expect(result.headers.get("content-disposition")).toBeNull();
+        expect(Buffer.from(await result.arrayBuffer())).toEqual(source);
+        expect(mocks.fetchSafeOutbound).not.toHaveBeenCalled();
+    });
+
+    it("rejects an invalid original path or a non-raster object", async () => {
+        const get = (path: string) => getPromptImage(new Request(`https://example.test/api/public/prompt-images?path=${path}&format=original`));
+        expect((await get("../LICENSE")).status).toBe(400);
+        mocks.getObjectStorageRuntimeConfig.mockResolvedValue(OSS_CONFIG);
+        mocks.getObjectBytes.mockResolvedValue(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+        expect((await get("images/portrait_case11/output.jpg")).status).toBe(502);
     });
 
     it("rejects oversized upstream responses before decoding", async () => {

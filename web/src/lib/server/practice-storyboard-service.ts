@@ -32,13 +32,15 @@ export async function submitStoryboardJob(request: Request, scope: StoryboardSco
     const index = Number(action.slice("board-".length));
     if (action === "plan" && !draft.analysis) throw new StoryboardError("请先完成素材解读", 400);
     if (type === "image" && (draft.stage !== 4 || !draft.plan?.boards[index] || !draft.prompts[index]?.trim())) throw new StoryboardError("请先确认分镜板提示词", 400);
+    const assets = draft.assets.filter((asset) => asset !== null);
+    if (!assets.length) throw new StoryboardError("先上传一张开场或结尾图片", 400);
     const existing = await getStoredGenerationTaskByRequest<TextTask | ImageTask>(type, scope.userId, job.requestId, undefined, scope.schoolId);
     if (existing) return { id: existing.id, type, model: generationModelId(existing.config) };
 
     const references = await Promise.all(
-        draft.assets.map(async (asset) => {
-            const key = asset?.storageKey || "";
-            if (!/^permanent\/(?:[\w.-]+\/)*[\w.-]+$/.test(key) || key.split("/").some((part) => part === "." || part === "..")) throw new StoryboardError("请上传首尾两张参考图", 400);
+        assets.map(async (asset) => {
+            const key = asset.storageKey;
+            if (!/^permanent\/(?:[\w.-]+\/)*[\w.-]+$/.test(key) || key.split("/").some((part) => part === "." || part === "..")) throw new StoryboardError("这张图片已失效，请重新上传", 400);
             const media = await getLocalMediaRegistration(key);
             if (!media || media.ownerUserId !== scope.userId || media.scope !== "reference" || media.type !== "image" || isLocalMediaRegistrationExpired(media)) throw new StoryboardError("参考图已失效，请重新上传", 400);
             const url = "/api/reference-assets/" + key.split("/").map(encodeURIComponent).join("/");
@@ -55,8 +57,8 @@ export async function submitStoryboardJob(request: Request, scope: StoryboardSco
         practiceImageTool: "storyboard" as const,
         clientRequestId: job.requestId,
     };
-    if (!model || !resolvePracticeGenerationCandidates(settings, type, model, context).length) {
-        throw new StoryboardError(type === "text" ? "无限练习尚未配置可用的视觉理解模型" : "无限练习尚未配置支持双参考图的图片模型", 503);
+    if (!model || !resolvePracticeGenerationCandidates(settings, type, model, context, references.length).length) {
+        throw new StoryboardError(type === "text" ? "暂时没有可用的看图模型，请联系老师或管理员" : `暂时没有能使用 ${references.length} 张参考图的绘图模型，请联系老师或管理员`, 503);
     }
     const body =
         action === "analysis" || action === "plan"

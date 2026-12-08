@@ -32,7 +32,7 @@ test("学校成员使用六个独立的无限练习工作台", async ({ browser,
             const entry = rolePage.locator("[data-practice-single-entry]");
             await expect(entry).toHaveCount(1);
             await expect(entry).toContainText("单项练习");
-            await expect(entry).toContainText("7 类练习");
+            await expect(entry).toContainText("8 类练习");
             const overflow = await rolePage.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
             expect(overflow.width).toBeLessThanOrEqual(overflow.viewport);
 
@@ -490,3 +490,85 @@ test("局部编辑历史可回看、恢复和学习，不会自动重复生成",
         await student.close();
     }
 });
+
+for (const { tool, previewLabel, action } of [
+    { tool: "reverse-prompt", previewLabel: "练习源图", action: "分析并生成提示词" },
+    { tool: "local-edit", previewLabel: "练习源图", action: "生成编辑结果" },
+    { tool: "ai-outpainting", previewLabel: "原图", action: "开始 AI 扩图" },
+]) {
+    test(`图片入口 ${tool}：选图、拖放、粘贴与示例不会提交生成`, async ({ page, browser, baseURL }, testInfo) => {
+        const username = `practice_source_${randomUUID().slice(0, 8)}`;
+        const school = await page.request.post("/api/admin/schools", { data: { name: username, administrator: { username, displayName: username, password: E2E_PRACTICE_PASSWORD } } });
+        expect(school.ok(), await school.text()).toBe(true);
+        const context = await createAuthenticatedE2EContext(browser, baseURL!, { username, password: E2E_PRACTICE_PASSWORD }, e2eProjectContextOptions(testInfo.project.name));
+        try {
+            const practice = await context.newPage();
+            let generations = 0;
+            let libraryWrites = 0;
+            let uploads = 0;
+            await practice.route("**/api/practice/image-tools**", (route) => {
+                if (route.request().method() === "POST") generations++;
+                return route.fulfill({ json: { records: [] } });
+            });
+            practice.on("request", (request) => {
+                if (request.method() !== "POST") return;
+                const path = new URL(request.url()).pathname;
+                if (path === "/api/reference-assets") uploads++;
+                if (path === "/api/library-assets") libraryWrites++;
+            });
+            await practice.goto(`/practice/${tool}`);
+            await expect(practice.getByRole("button", { name: action, exact: true })).toBeDisabled();
+            await expect(practice.getByRole("button", { name: "或从个人素材库选择", exact: true })).toBeVisible();
+            if (tool === "ai-outpainting") {
+                await practice.getByRole("combobox", { name: "扩图比例" }).click();
+                await practice.getByRole("option", { name: "9:16", exact: true }).click();
+                await practice.getByRole("combobox", { name: "输出分辨率" }).click();
+                await practice.getByRole("option", { name: "4K · 4096px", exact: true }).click();
+            }
+            const preview = practice.getByRole("img", { name: previewLabel, exact: true });
+            const receive = () => practice.waitForResponse((response) => response.url().endsWith("/api/reference-assets") && response.request().method() === "POST");
+            const seen = async (response: Awaited<ReturnType<typeof receive>>) => {
+                expect(response.ok(), await response.text()).toBe(true);
+                await expect(preview).toHaveAttribute("src", (await response.json()).url);
+                await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+            };
+            const upload = receive();
+            await practice.getByRole("button", { name: "用示例图试试", exact: true }).click({ timeout: 4000 });
+            await seen(await upload);
+            const pixel = await sharp({ create: { width: 128, height: 96, channels: 3, background: "#4488ee" } })
+                .png()
+                .toBuffer();
+            const chooser = practice.waitForEvent("filechooser");
+            await practice.getByRole("button", { name: "更换图片", exact: true }).click();
+            const selected = receive();
+            await (await chooser).setFiles({ name: "selected.png", mimeType: "image/png", buffer: pixel });
+            await seen(await selected);
+            if (!testInfo.project.name.startsWith("mobile")) {
+                for (const type of ["drop", "paste"] as const) {
+                    const response = receive();
+                    await practice.evaluate(
+                        ({ type, bytes }) => {
+                            const transfer = new DataTransfer();
+                            transfer.items.add(new File([Uint8Array.from(bytes)], `${type}.png`, { type: "image/png" }));
+                            const target = type === "paste" ? document.body : document.querySelector("[data-practice-source-drop]")!;
+                            target.dispatchEvent(type === "paste" ? new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }) : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+                        },
+                        { type, bytes: [...pixel] },
+                    );
+                    await seen(await response);
+                }
+            }
+            if (tool === "ai-outpainting") {
+                await expect(practice.getByRole("combobox", { name: "扩图比例" })).toHaveText("9:16");
+                await expect(practice.getByRole("combobox", { name: "输出分辨率" })).toHaveText("4K · 4096px");
+            }
+            if (tool === "local-edit") await expect(practice.getByLabel("编辑选区画布")).toBeVisible();
+            expect(await practice.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await practice.evaluate(() => window.innerWidth));
+            expect(uploads).toBe(testInfo.project.name.startsWith("mobile") ? 2 : 4);
+            expect(generations).toBe(0);
+            expect(libraryWrites).toBe(0);
+        } finally {
+            await context.close();
+        }
+    });
+}

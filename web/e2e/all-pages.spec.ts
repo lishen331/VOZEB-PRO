@@ -56,6 +56,88 @@ test.beforeEach(async ({ page }) => {
     await page.route("https://raw.githubusercontent.com/csyqlz/VOZEB-PRO/main/VERSION", (route) => route.fulfill({ contentType: "text/plain", body: "0.8.27" }));
 });
 
+test("公共提示词收藏可在我的素材中查询", async ({ page, request }) => {
+    const key = `收藏-${randomUUID().slice(0, 8)}`;
+    const content = "公共提示词收藏正文";
+    const seed = await request.post("/api/admin/prompts", { data: { title: key, prompt: content } });
+    expect(seed.ok(), await seed.text()).toBe(true);
+    const { prompt } = await seed.json();
+    const assets: string[] = [];
+    try {
+        await page.goto("/prompts");
+        await page.getByPlaceholder("搜索标题或提示词").fill(key);
+        await expect(page.getByRole("heading", { name: key, exact: true })).toBeVisible();
+        const addAsset = page.getByRole("button", { name: "加入我的素材", exact: true });
+        await expect(addAsset).toHaveCount(1);
+        const saved = page.waitForResponse((response) => response.url().endsWith("/api/library-assets") && response.request().method() === "POST");
+        await addAsset.click();
+        const response = await saved;
+        expect(response.ok(), await response.text()).toBe(true);
+        const {
+            data: { asset },
+        } = await response.json();
+        assets.push(asset.id);
+
+        await page.goto("/assets");
+        const open = page.getByRole("button", { name: `查看 ${key}`, exact: true });
+        await expect(open).toBeVisible();
+        await page.reload();
+        await expect(open).toBeVisible();
+        await open.click();
+        const detail = page.getByRole("dialog", { name: "素材详情" });
+        await expect(detail.locator("p").filter({ hasText: content })).toHaveText(content);
+        await detail.getByRole("button", { name: "关闭", exact: true }).click();
+        await page.getByRole("button", { name: `复制 ${key}`, exact: true }).click();
+        await expect(page.getByText("文本已复制", { exact: true })).toBeVisible();
+        await page.getByRole("radio", { name: "提示词", exact: true }).click();
+        await page.getByPlaceholder("搜索标题、内容、标签或来源").fill(key);
+        await expect(open).toBeVisible();
+
+        const older = { kind: "text", title: `${key} 旧收藏`, data: { content }, metadata: { source: "prompt-library" } };
+        for (const input of [older, { ...older, title: `${key} 其他文本`, metadata: { source: "my-prompts" } }, { kind: "image", title: `${key} 图片`, data: { storageKey: "fixture-image", serverUrl: "/logo.svg" } }]) {
+            const created = await request.post("/api/library-assets", { data: input });
+            expect(created.ok(), await created.text()).toBe(true);
+            assets.push((await created.json()).data.asset.id);
+        }
+        const list = async (query = "") => {
+            const result = await request.get(`/api/library-assets?view=my-assets&pageSize=1&keyword=${encodeURIComponent(key)}${query}`);
+            expect(result.ok(), await result.text()).toBe(true);
+            return (await result.json()).data;
+        };
+        const first = await list();
+        expect(first).toMatchObject({ total: 3, assets: [{ kind: "image" }] });
+        expect(await list("&page=2")).toMatchObject({ total: 3, assets: [{ title: older.title }] });
+        expect(await list("&kind=text&page=2")).toMatchObject({ total: 2, assets: [{ id: asset.id }] });
+        expect(await list("&kind=image")).toMatchObject({ total: 1, assets: [{ kind: "image" }] });
+    } finally {
+        await Promise.all(assets.map((id) => request.delete(`/api/library-assets/${id}`)));
+        await request.delete(`/api/admin/prompts/${prompt.id}`);
+    }
+});
+
+test("我的素材筛选栏完整显示各类型标签", async ({ page }) => {
+    await page.goto("/assets");
+    const group = page.getByRole("radiogroup", { name: "筛选我的素材" });
+    const prompts = group.getByRole("radio", { name: "提示词", exact: true });
+    await prompts.click();
+    await expect(prompts).toHaveAttribute("aria-checked", "true");
+    const metrics = await group.getByRole("radio").evaluateAll((options) =>
+        options.map((option) => {
+            const label = option.querySelector(".gm-segmented-item-label")!;
+            const { width, top } = option.getBoundingClientRect();
+            return { label: label.textContent, available: label.clientWidth, required: label.scrollWidth, width, top, display: getComputedStyle(option).display };
+        }),
+    );
+    expect(metrics.map(({ label }) => label)).toEqual(["全部", "提示词", "图片", "视频", "音频"]);
+    expect(new Set(metrics.map(({ top }) => top)).size).toBe(1);
+    for (const { label, available, required, width, display } of metrics) {
+        expect(available, label ?? "").toBeGreaterThanOrEqual(required);
+        expect(width).toBeGreaterThan(0);
+        expect(display).toMatch(/flex/);
+    }
+    await expectNoHorizontalOverflow(page, "我的素材筛选栏");
+});
+
 test("all authenticated pages reach their real routes and stay usable", async ({ page, request }, testInfo) => {
     test.setTimeout(360_000);
     const fixtures = await createPageFixtures(request, testInfo.project.use.viewport?.width || 1280);

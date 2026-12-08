@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { simulatedWorkNicknameError, WORK_AUTHOR_NAME_MAX_LENGTH } from "@/lib/work-presentation-identity";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
     createPostgresRepositories,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/server/database";
 import { collectLocalMediaStorageKeys } from "@/lib/server/local-media-references";
 import { getLocalMediaRegistration, getLocalMediaRegistrations, type LocalMediaRegistration } from "@/lib/server/local-media-registry";
+import { isReferenceAssetPath } from "@/lib/server/reference-asset-store";
 import { moderateWorkContent } from "@/lib/server/work-content-moderation";
 import { userAvatarUrl } from "@/lib/user-avatar";
 import { cleanOfficialWorkTitle, normalizeOfficialCategory } from "@/lib/work-publication-import";
@@ -36,7 +38,7 @@ export type WorkPublicationDraftInput = {
     coverStorageKey?: unknown;
 };
 
-export type OfficialWorkDraftInput = Omit<WorkPublicationDraftInput, "sourceType" | "sourceId" | "visibility">;
+export type OfficialWorkDraftInput = Omit<WorkPublicationDraftInput, "sourceType" | "sourceId" | "visibility"> & { importKey?: unknown; presentationIdentity?: unknown };
 
 export type WorkPublicationMediaCandidate = {
     storageKey: string;
@@ -46,6 +48,8 @@ export type WorkPublicationMediaCandidate = {
     bytes: number;
     previewUrl: string;
 };
+
+import { displayWorkCount } from "@/lib/work-display-count";
 
 export class WorkPublicationServiceError extends Error {
     constructor(
@@ -99,12 +103,16 @@ export async function listWorkPublicationsForUser(userId: string, input: { page?
     };
 }
 
-export async function listWorkPublicationsForAdmin(input: { page?: number; pageSize?: number; status?: unknown; lifecycleStatus?: unknown; origin?: unknown; keyword?: unknown } = {}) {
+export async function listWorkPublicationsForAdmin(input: { page?: number; pageSize?: number; status?: unknown; lifecycleStatus?: unknown; origin?: unknown; pinnedOnly?: boolean; adjustedOnly?: boolean; keyword?: unknown } = {}) {
     await assertWorkPublicationReady();
     const status = moderationStatus(input.status);
     const takenDown = status === "taken_down";
     const page = await createPostgresRepositories().workPublications.listWorks({
         moderationStatus: takenDown ? undefined : status,
+        adminView: true,
+        publicationOrigin: input.origin === "official" || input.origin === "user_submission" ? input.origin : undefined,
+        pinnedOnly: input.pinnedOnly,
+        adjustedOnly: input.adjustedOnly,
         lifecycleStatus: takenDown
             ? input.lifecycleStatus === "active" || input.lifecycleStatus === "revoked"
                 ? input.lifecycleStatus
@@ -131,6 +139,20 @@ export async function listWorkPublicationsForAdmin(input: { page?: number; pageS
     };
 }
 
+export async function getOfficialWorkForAdmin(workIdValue: unknown) {
+    await assertWorkPublicationReady();
+    const repos = createPostgresRepositories();
+    const work = await repos.workPublications.getWorkSummaryById(requiredId(workIdValue, "作品"));
+    if (!work || work.publicationOrigin !== "official" || !work.currentVersion) throw new WorkPublicationServiceError("官方作品不存在", 404);
+    const assets = await repos.workPublications.listVersionAssets(work.currentVersion.id);
+    const registrations = new Map((await getLocalMediaRegistrations(assets.map((asset) => asset.storageKey))).map((item) => [item.storageKey, item]));
+    const currentAssets = assets.map((asset) => {
+        const registration = registrations.get(asset.storageKey);
+        return { ...asset, previewUrl: registration ? privateAssetUrl(registration) : undefined };
+    });
+    return { ...work, currentAssets };
+}
+
 export async function getWorkPublicationForUser(userId: string, workIdValue: unknown) {
     await assertWorkPublicationReady();
     const repos = createPostgresRepositories();
@@ -146,17 +168,31 @@ export async function createOfficialWorkDraft(adminUserIdValue: unknown, input: 
         const repos = createPostgresRepositories(client);
         const user = await repos.users.getById(adminUserId);
         if (!user || user.status !== "active") throw new WorkPublicationServiceError("管理员不可用", 403);
+        const importKey = input.importKey;
+        if (importKey !== undefined && (typeof importKey !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(importKey))) throw new WorkPublicationServiceError("导入标识无效");
+        const workId = importKey ? hashOfficialImport([adminUserId, importKey]) : randomUUID();
+        const sourceId = importKey ? officialImportSourceId(input) : "official:" + workId;
+        if (importKey) {
+            await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [workId]);
+            const existing = await repos.workPublications.getWorkById(workId, adminUserId);
+            if (existing) {
+                if (existing.publicationOrigin !== "official" || existing.sourceId !== sourceId) throw new WorkPublicationServiceError("这条导入记录已保存，请在草稿列表编辑", 409);
+                return requiredWorkDetail(repos, workId, adminUserId);
+            }
+            const keys = [...normalizeStorageKeys(input.assetStorageKeys, []), normalizeStorageKey(input.coverStorageKey)].filter(Boolean);
+            if (keys.some((key) => !key.startsWith("permanent/") || !isReferenceAssetPath(key))) throw new WorkPublicationServiceError("导入作品的永久媒体路径无效");
+        }
         const candidates = await officialMediaCandidates(adminUserId, input.assetStorageKeys, input.coverStorageKey);
+        if (importKey && candidates.some((asset) => asset.mediaType === "audio")) throw new WorkPublicationServiceError("只允许导入图片和视频");
         const draft = normalizeOfficialDraft(input, user, undefined, candidates);
         const now = new Date().toISOString();
-        const workId = randomUUID();
         const versionId = randomUUID();
         await repos.workPublications.createWork({
             id: workId,
             ownerUserId: adminUserId,
             slug: publicationSlug(),
             sourceType: "media",
-            sourceId: `official:${workId}`,
+            sourceId,
             publicationOrigin: "official",
             lifecycleStatus: "active",
             isFeatured: false,
@@ -170,6 +206,20 @@ export async function createOfficialWorkDraft(adminUserIdValue: unknown, input: 
         if (!(await repos.workPublications.setCurrentVersion(workId, version.id))) throw new WorkPublicationServiceError("作品版本保存失败", 409);
         return { ...(await requiredWorkDetail(repos, workId, adminUserId)), currentAssets };
     });
+}
+
+function officialImportSourceId(input: OfficialWorkDraftInput) {
+    const simulated = input.presentationIdentity === "example";
+    const authorDisplay = simulated ? "custom" : input.authorDisplay;
+    const authorName = simulated && typeof input.authorName === "string" ? input.authorName.trim() : input.authorName;
+    const signature = [input.title, input.description, input.publicPrompt, input.category, input.tags, authorDisplay, authorName, input.coverStorageKey, input.assetStorageKeys];
+    // Keep the original signature for legacy official imports so saved rows can still be retried.
+    if (input.presentationIdentity !== undefined && input.presentationIdentity !== "official") signature.push(input.presentationIdentity);
+    return "official-import:" + hashOfficialImport(signature);
+}
+
+function hashOfficialImport(value: unknown[]) {
+    return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
 export async function updateOfficialWorkDraft(adminUserIdValue: unknown, workIdValue: unknown, input: OfficialWorkDraftInput) {
@@ -204,19 +254,23 @@ export async function updateOfficialWorkDraft(adminUserIdValue: unknown, workIdV
     });
 }
 
-export async function publishOfficialWork(input: { adminUserId: unknown; workId: unknown; versionId: unknown }) {
+export async function publishOfficialWork(input: { adminUserId: unknown; workId: unknown; versionId: unknown; expectedUpdatedAt?: unknown }) {
     await assertWorkPublicationReady();
     const adminUserId = requiredId(input.adminUserId, "管理员");
     const workId = requiredId(input.workId, "作品");
     const versionId = requiredId(input.versionId, "版本");
     const preview = await createPostgresRepositories().workPublications.getWorkSummaryById(workId);
     if (!preview?.currentVersion || preview.publicationOrigin !== "official") throw new WorkPublicationServiceError("官方作品不存在", 404);
+    const previewVersion = preview.currentVersion;
+    if (input.expectedUpdatedAt !== undefined && preview.publishedVersionId !== versionId && (previewVersion.id !== versionId || previewVersion.updatedAt !== input.expectedUpdatedAt || preview.lifecycleStatus !== "active" || preview.publishedVersionId)) {
+        throw new WorkPublicationServiceError("草稿已变化，请刷新并重新预览后发布", 409);
+    }
     const moderation = await moderateWorkContent({
-        title: preview.currentVersion.title,
-        description: preview.currentVersion.description,
-        publicPrompt: preview.currentVersion.publicPrompt,
-        category: preview.currentVersion.category,
-        tags: preview.currentVersion.tags,
+        title: previewVersion.title,
+        description: previewVersion.description,
+        publicPrompt: previewVersion.publicPrompt,
+        category: previewVersion.category,
+        tags: previewVersion.tags,
     });
     const risk = moderation.signal as { riskLevel?: unknown; summary?: unknown };
     if (risk.riskLevel === "block") throw new WorkPublicationServiceError(text(risk.summary, 500) || "作品内容存在发布风险", 409);
@@ -228,7 +282,8 @@ export async function publishOfficialWork(input: { adminUserId: unknown; workId:
         const version = await repos.workPublications.getVersionById(versionId, true);
         if (!version || version.workId !== work.id) throw new WorkPublicationServiceError("作品版本不存在", 409);
         if (version.moderationStatus === "approved" && work.publishedVersionId === version.id) return { ...(await requiredWorkDetail(repos, work.id)), publicPath: `/share/${work.slug}` };
-        if (version.moderationStatus !== "draft") throw new WorkPublicationServiceError("作品版本状态不允许直接发布", 409);
+        if (input.expectedUpdatedAt !== undefined && (work.publishedVersionId || work.lifecycleStatus !== "active" || input.expectedUpdatedAt !== version.updatedAt)) throw new WorkPublicationServiceError("草稿已变化，请刷新并重新预览后发布", 409);
+        if (version.moderationStatus !== "draft" || version.updatedAt !== previewVersion.updatedAt) throw new WorkPublicationServiceError("作品版本已变化，请刷新后重试", 409);
         const assets = await repos.workPublications.listVersionAssets(version.id);
         validateOfficialAssets(assets);
         if (!(await repos.workPublications.setModerationSignal(version.id, moderation.provider, moderation.signal))) throw new WorkPublicationServiceError("内容审核信号保存失败", 409);
@@ -428,7 +483,7 @@ export async function deleteWorkPublicationForUser(userIdValue: unknown, workIdV
     });
 }
 
-export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, workIdValue: unknown) {
+export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, workIdValue: unknown, expected?: string | { versionId: string; versionUpdatedAt: string }) {
     await assertWorkPublicationReady();
     requiredId(adminUserIdValue, "管理员");
     const workId = requiredId(workIdValue, "作品");
@@ -436,9 +491,22 @@ export async function deleteWorkPublicationForAdmin(adminUserIdValue: unknown, w
         const repos = createPostgresRepositories(client);
         const work = await repos.workPublications.getWorkById(workId, undefined, true);
         if (!work) throw new WorkPublicationServiceError("作品不存在", 404);
-        const deletable = work.lifecycleStatus === "revoked" || (!work.publishedVersionId && (await repos.workPublications.hasTakenDownVersion(work.id)));
-        if (!deletable) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
-        const version = work.currentVersionId ? await repos.workPublications.getVersionById(work.currentVersionId) : null;
+        let version: PublishedWorkVersionRecord | null = null;
+        if (typeof expected === "object") {
+            if (work.publicationOrigin !== "official" || work.lifecycleStatus !== "active" || work.publishedVersionId || work.currentVersionId !== expected.versionId) {
+                throw new WorkPublicationServiceError("仅可删除尚未发布的官方草稿，请刷新后重试", 409);
+            }
+            version = await repos.workPublications.getVersionById(expected.versionId, true);
+            if (version?.workId !== work.id || version.moderationStatus !== "draft" || version.updatedAt !== expected.versionUpdatedAt || (await repos.workPublications.hasProtectedDraftVersion(work.id))) {
+                throw new WorkPublicationServiceError("草稿版本或状态已变化，请刷新后重试", 409);
+            }
+        } else {
+            if (work.publishedVersionId) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
+            if (expected !== undefined && work.updatedAt !== expected) throw new WorkPublicationServiceError("已下架作品状态已变化，请刷新后重试", 409);
+            const deletable = work.lifecycleStatus === "revoked" || (await repos.workPublications.hasTakenDownVersion(work.id));
+            if (!deletable) throw new WorkPublicationServiceError("请先下架作品再删除", 409);
+            version = work.currentVersionId ? await repos.workPublications.getVersionById(work.currentVersionId) : null;
+        }
         if (!(await repos.workPublications.deleteWorkCompletely(work.id))) throw new WorkPublicationServiceError("作品删除失败，请刷新后重试", 409);
         return { id: work.id, title: version?.title || "", publicationOrigin: work.publicationOrigin };
     });
@@ -476,7 +544,7 @@ export async function reviewWorkPublication(input: { reviewerUserId: unknown; wo
     });
 }
 
-export async function takeDownWorkPublication(input: { reviewerUserId: unknown; workId: unknown; reason?: unknown }) {
+export async function takeDownWorkPublication(input: { reviewerUserId: unknown; workId: unknown; reason?: unknown; expectedPublishedVersionId?: unknown }) {
     await assertWorkPublicationReady();
     const reviewerUserId = requiredId(input.reviewerUserId, "操作人");
     const workId = requiredId(input.workId, "作品");
@@ -488,6 +556,7 @@ export async function takeDownWorkPublication(input: { reviewerUserId: unknown; 
         const work = await repos.workPublications.getWorkById(workId, undefined, true);
         if (!work) throw new WorkPublicationServiceError("作品不存在", 404);
         if (!work.publishedVersionId) throw new WorkPublicationServiceError("作品当前没有公开版本", 409);
+        if (input.expectedPublishedVersionId !== undefined && work.publishedVersionId !== input.expectedPublishedVersionId) throw new WorkPublicationServiceError("作品的线上版本已变化，请刷新后重试", 409);
         if (work.publicationOrigin === "official") {
             if (!(await repos.workPublications.takeDownOfficialWork(work.id, new Date().toISOString()))) throw new WorkPublicationServiceError("作品下架失败", 409);
             return requiredWorkDetail(repos, work.id);
@@ -518,8 +587,9 @@ export async function getPublicWorkPublication(slugValue: unknown) {
         slug: work.slug,
         sourceType: work.sourceType,
         publicationOrigin: work.publicationOrigin,
-        viewCount: work.viewCount,
-        likeCount: work.likeCount,
+        presentationIdentity: work.publicationOrigin === "official" ? (work.publishedVersion.presentationIdentity ?? "official") : undefined,
+        viewCount: displayWorkCount(work.viewCount, work.displayViewOffset),
+        likeCount: displayWorkCount(work.likeCount, work.displayLikeOffset),
         publishedAt: work.publishedVersion.reviewedAt || work.publishedVersion.updatedAt,
         title: work.publicationOrigin === "official" ? cleanOfficialWorkTitle(work.publishedVersion.title) : work.publishedVersion.title,
         description: work.publishedVersion.description,
@@ -530,8 +600,8 @@ export async function getPublicWorkPublication(slugValue: unknown) {
         hasProcess: work.sourceType !== "media" && work.publishedVersion.pullFilmEnabled === true,
         processVersionId: work.sourceType !== "media" && work.publishedVersion.pullFilmEnabled === true ? work.publishedVersion.id : undefined,
         authorName: work.publishedVersion.authorDisplay === "hidden" ? undefined : work.publishedVersion.authorName,
-        authorUsername: work.publishedVersion.authorDisplay === "profile" ? work.ownerUsername : undefined,
-        authorAvatarUrl: work.publishedVersion.authorDisplay === "profile" && work.ownerUsername && work.ownerAvatarStorageKey ? userAvatarUrl(work.ownerUsername, work.ownerAvatarUpdatedAt) : undefined,
+        authorUsername: work.publicationOrigin !== "official" && work.publishedVersion.authorDisplay === "profile" ? work.ownerUsername : undefined,
+        authorAvatarUrl: work.publicationOrigin !== "official" && work.publishedVersion.authorDisplay === "profile" && work.ownerUsername && work.ownerAvatarStorageKey ? userAvatarUrl(work.ownerUsername, work.ownerAvatarUpdatedAt) : undefined,
         assets: publicAssets.map((asset) => ({
             id: asset.id,
             mediaType: asset.mediaType,
@@ -615,14 +685,24 @@ function normalizeOfficialDraft(
     current: { version: PublishedWorkVersionRecord; assets: PublishedWorkAssetRecord[] } | undefined,
     candidates: WorkPublicationMediaCandidate[],
 ) {
+    const presentationIdentity = input.presentationIdentity === undefined ? (current?.version.presentationIdentity ?? "official") : input.presentationIdentity;
+    if (presentationIdentity !== "official" && presentationIdentity !== "example") throw new WorkPublicationServiceError("发布展示身份无效");
+    const example = presentationIdentity === "example";
+    const previousAuthorName = !example || current?.version.presentationIdentity === "example" ? current?.version.authorName : undefined;
+    const authorName = input.authorName === undefined ? previousAuthorName : input.authorName;
+    if (example) {
+        const error = simulatedWorkNicknameError(typeof authorName === "string" ? authorName : "");
+        if (error) throw new WorkPublicationServiceError(error);
+    }
     const prepared: WorkPublicationDraftInput = {
         ...input,
         publicPrompt: input.publicPrompt === undefined ? current?.version.publicPrompt || "" : input.publicPrompt,
         visibility: "public",
-        authorDisplay: input.authorDisplay === "hidden" ? "hidden" : "custom",
-        authorName: input.authorDisplay === "hidden" ? undefined : input.authorName === undefined ? current?.version.authorName || "平台官方" : input.authorName,
+        authorDisplay: !example && input.authorDisplay === "hidden" ? "hidden" : "custom",
+        authorName: authorName ?? "平台官方",
     };
-    return normalizeDraft(prepared, "官方作品", user, current, candidates, { promptRequired: false, coverRequired: true });
+    const draft = normalizeDraft(prepared, "官方作品", user, current, candidates, { promptRequired: false, coverRequired: true });
+    return { ...draft, versionFields: { ...draft.versionFields, presentationIdentity } satisfies Partial<PublishedWorkVersionRecord> };
 }
 
 function validateOfficialAssets(assets: PublishedWorkAssetRecord[]) {
@@ -655,7 +735,12 @@ function normalizeDraft(
     const publicPrompt = text(input.publicPrompt === undefined ? current?.version.publicPrompt : input.publicPrompt, 8000);
     if (options.promptRequired !== false && !publicPrompt) throw new WorkPublicationServiceError("请填写公开提示词");
     const authorDisplay = normalizeAuthorDisplay(input.authorDisplay === undefined ? current?.version.authorDisplay : input.authorDisplay);
-    const authorName = authorDisplay === "hidden" ? undefined : authorDisplay === "profile" ? text(user.displayName || user.username, 80) : text(input.authorName === undefined ? current?.version.authorName : input.authorName, 80);
+    const authorName =
+        authorDisplay === "hidden"
+            ? undefined
+            : authorDisplay === "profile"
+              ? text(user.displayName || user.username, WORK_AUTHOR_NAME_MAX_LENGTH)
+              : text(input.authorName === undefined ? current?.version.authorName : input.authorName, WORK_AUTHOR_NAME_MAX_LENGTH);
     if (authorDisplay === "custom" && !authorName) throw new WorkPublicationServiceError("请填写展示作者名");
 
     return {

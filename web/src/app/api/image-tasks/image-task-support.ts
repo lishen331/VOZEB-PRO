@@ -74,9 +74,15 @@ export function publicTask(task: ImageTask) {
     };
 }
 
-export function sanitizeConfigs(config: ImageTaskConfig | undefined, settings: Awaited<ReturnType<typeof getAuthSettings>>, executionProfile: "production" | "open-source-practice" = "production", context?: GenerationTaskContext): ImageTaskConfig[] {
+export function sanitizeConfigs(
+    config: ImageTaskConfig | undefined,
+    settings: Awaited<ReturnType<typeof getAuthSettings>>,
+    executionProfile: "production" | "open-source-practice" = "production",
+    context?: GenerationTaskContext,
+    referenceCount?: number,
+): ImageTaskConfig[] {
     const requestedModel = config?.model || settings.defaultModels.imageModel;
-    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile });
+    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile }, referenceCount);
     return candidates.map((resolved) => {
         // 只有 RunningHub 工作流候选才挂工作流配置。练习池选出的普通渠道（OpenAI、模汇等）
         // 挂上去会抛「练习工作流渠道不可用」，画布生图在建任务前就失败。
@@ -245,7 +251,15 @@ export function matchesApiHost(baseUrl: string, hostname: string) {
 export function taskUrl(config: ImageTaskConfig, path: string, origin: string) {
     const protocol = resolveChannelModelConfig(config.advancedConfig, config.model)?.protocol || config.advancedConfig?.protocol;
     const apiBase =
-        protocol === "agnes" || protocol === "custom" || protocol === "stable-diffusion" || protocol === "yumeng" || protocol === "modelbay-image-task" || protocol === "tuzi-image-task"
+        protocol === "wcapis-gpt-image" ||
+        protocol === "wcapis-nano-image" ||
+        protocol === "agnes" ||
+        protocol === "custom" ||
+        protocol === "stable-diffusion" ||
+        protocol === "yumeng" ||
+        protocol === "modelbay-image-task" ||
+        protocol === "tuzi-image-task" ||
+        protocol === "tuzi-midjourney"
             ? absoluteApiBaseUrl(config.baseUrl, origin)
             : normalizeApiBaseUrl(config.baseUrl, config.apiFormat, origin);
     return `${apiBase}${path}`;
@@ -854,15 +868,14 @@ export async function buildImageEditFormData(task: ImageTask, quality: string | 
     formData.set("model", task.config.model);
     formData.set("prompt", task.upstreamPrompt || buildImageTaskPrompt(task));
     if (task.config.outputMode !== "layers") formData.set("n", "1");
-    if (includeCompatibilityFields) {
-        formData.set("response_format", responseFormat);
-        formData.set("output_format", IMAGE_OUTPUT_FORMAT);
-    }
+    const wcapis = task.config.advancedConfig?.protocol === "wcapis-gpt-image";
+    if (includeCompatibilityFields && !wcapis) formData.set("response_format", responseFormat);
+    if (includeCompatibilityFields || wcapis) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
     if (quality) formData.set("quality", quality);
     if (requestSize) formData.set("size", requestSize);
     if (task.config.outputBackground === "transparent") formData.set("background", "transparent");
     const referenceFiles = await Promise.all(task.references.map((reference, index) => imageReferenceToFile(reference, reference.name || `reference-${index + 1}.png`, origin, cookie)));
-    referenceFiles.forEach((file) => formData.append("image", file));
+    referenceFiles.forEach((file) => formData.append(wcapis && referenceFiles.length > 1 ? "image[]" : "image", file));
     if (task.mask) formData.set("mask", await imageReferenceToFile(task.mask, task.mask.name || "mask.png", origin, cookie));
     return formData;
 }

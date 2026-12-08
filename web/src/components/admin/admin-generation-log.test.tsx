@@ -52,6 +52,13 @@ describe("admin generation log media previews", () => {
         expect(markup.join("")).not.toContain(remoteUrl);
     });
 
+    it("makes detail thumbnails keyboard-accessible for preview without changing the list", () => {
+        const [list, mobile, detail] = renderPreviews({ type: "image", url: remoteUrl, serverUrl: platformUrl, remoteUrl });
+        expect(detail).toContain('aria-label="预览图片 1"');
+        expect(detail).toContain('title="点击查看大图"');
+        expect(list + mobile).not.toContain('aria-label="预览图片 1"');
+    });
+
     it("keeps using the remote URL for remote-only image records", () => {
         for (const markup of renderPreviews({ type: "image", url: remoteUrl, remoteUrl })) expect(markup).toContain(`src="${remoteUrl}"`);
     });

@@ -62,6 +62,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check source
+        env:
+          VOZEB_PRO_DATABASE_PROVIDER: json
         run: |
           pnpm run lint
           pnpm run typecheck
@@ -133,8 +135,11 @@ jobs:
 
           # Recheck immediately before touching the shared environment, including its running history.
           git fetch --no-tags origin develop
-          deployed_image="$(ssh "${ssh_opts[@]}" "$STAGING_SSH_USER@$STAGING_SSH_HOST" "docker inspect --format '{{.Config.Image}}' vozeb-staging-app-1")"
-          RELEASE_REF="${{ github.ref }}" CANDIDATE_SHA="${{ github.sha }}" DEVELOP_SHA="$(git rev-parse FETCH_HEAD)" DEPLOYED_IMAGE="$deployed_image" bash scripts/staging-release-guard.sh
+          for service in app generation-worker; do
+            deployed_image="$(ssh "${ssh_opts[@]}" "$STAGING_SSH_USER@$STAGING_SSH_HOST" "cd /opt/vozeb-pro/staging && docker inspect --format '{{.Config.Image}}' \$(docker compose ps -q $service)")"
+            printf 'Current staging %s: %s\n' "$service" "$deployed_image"
+            RELEASE_REF="${{ github.ref }}" CANDIDATE_SHA="${{ github.sha }}" DEVELOP_SHA="$(git rev-parse FETCH_HEAD)" DEPLOYED_IMAGE="$deployed_image" bash scripts/staging-release-guard.sh
+          done
 
           # Pull the image on the staging server straight from GHCR (the package is
           # public, so no registry login is needed there). This replaces pushing the
@@ -192,6 +197,16 @@ jobs:
             printf 'VOZEB_PRO_IMAGE=%s\n' "$IMAGE" >> .env
           fi
           VOZEB_PRO_IMAGE="$IMAGE" docker compose up -d --pull never --no-deps app generation-worker
+          expected_image_id="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          for service in app generation-worker; do
+            container_id="$(docker compose ps -q "$service")"
+            actual="$(docker inspect --format '{{.Image}} {{.State.Running}}' "$container_id")"
+            if [ "$actual" != "$expected_image_id true" ]; then
+              printf 'Staging %s image or state mismatch: %s\n' "$service" "$actual" >&2
+              exit 1
+            fi
+            printf 'Verified staging %s image: %s (%s)\n' "$service" "$IMAGE" "$expected_image_id"
+          done
           REMOTE
 
           for attempt in $(seq 1 30); do

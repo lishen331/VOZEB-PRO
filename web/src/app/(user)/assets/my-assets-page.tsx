@@ -42,7 +42,7 @@ type MediaDraft = ImageAsset["data"] | VideoAsset["data"] | AudioAsset["data"] |
 
 const kindOptions = [
     { label: "全部", value: "all" },
-    // 文本类型已移出素材，改用「我的提示词」模块管理；代码保留，只隐藏入口
+    { label: "提示词", value: "text" },
     { label: "图片", value: "image" },
     { label: "视频", value: "video" },
     { label: "音频", value: "audio" },
@@ -305,15 +305,17 @@ export default function AssetsPage() {
                                 }}
                             />
                             <div className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                                <Segmented
-                                    block
-                                    value={kindFilter}
-                                    options={kindOptions}
-                                    onChange={(value) => {
-                                        setPage(1);
-                                        setKindFilter(value as AssetKind | "all");
-                                    }}
-                                />
+                                <div className="w-max">
+                                    <Segmented
+                                        aria-label="筛选我的素材"
+                                        value={kindFilter}
+                                        options={kindOptions}
+                                        onChange={(value) => {
+                                            setPage(1);
+                                            setKindFilter(value as AssetKind | "all");
+                                        }}
+                                    />
+                                </div>
                             </div>
                         </div>
                     </header>
@@ -373,10 +375,9 @@ export default function AssetsPage() {
                         表现就是「保存过再打开，里面是空的」。初值统一由两个 open 函数显式 setFieldsValue。 */}
                     <Form form={form} layout="vertical" requiredMark={false}>
                         <Form.Item name="kind" label="类型">
-                            <Select
+                            <Select<AssetKind>
                                 options={[
-                                    // 文本类型已移出素材，改用「我的提示词」管理
-                                    // { label: "文本", value: "text" },
+                                    ...(editingAsset?.kind === "text" ? [{ label: "提示词", value: "text" as const }] : []),
                                     { label: "图片", value: "image" },
                                     // 视频 / 音频：实现全部保留，现阶段先不露出。
                                     // { label: "视频", value: "video" },

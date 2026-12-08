@@ -157,7 +157,7 @@ describe("practice sessions", () => {
         );
 
         expect(session.input).toMatchObject({ multiAngle, references: [reference] });
-        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ prompt: "保留空格，正面" }), references: [reference] }));
+        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ prompt: "保留空格，正面" }), references: [reference], practiceImageTool: "multi-angle", logicalModelId: "gamaimage" }));
         expect(vi.mocked(dispatch).mock.calls[0]).toEqual([expect.objectContaining({ input: expect.not.objectContaining({ multiAngle: expect.anything() }) })]);
     });
 
@@ -639,15 +639,11 @@ describe("practice sessions", () => {
         await expect(publicPracticeSession(legacy)).resolves.toMatchObject({ status: "failed", errorCode: "PRACTICE_DISPATCH_NOT_STARTED" });
     });
 
-    it("keeps the virtual gamaimage model for dispatch after checking the practice pool", () => {
+    it("passes the virtual gamaimage model to the multi-angle task router", () => {
         const settings = structuredClone(DEFAULT_SETTINGS);
-        settings.systemChannels = [{ id: "practice-images", name: "Practice images", baseUrl: "https://images.example", apiKey: "fixture-key", apiFormat: "openai", models: ["gpt-image-2"], enabled: true, purpose: "open-source-practice" }];
-        settings.logicalModels = [{ id: "gpt-image-2", name: "Practice image", capability: "image", enabled: true, bindings: [{ id: "images", channelId: "practice-images", upstreamModel: "gpt-image-2", enabled: true, priority: 1 }] }];
         expect(resolvePracticeModelFromSettings(settings, "storyboard-image", "gamaimage", "gamaimage")).toEqual({ logicalModelId: "gamaimage", capability: "image" });
         expect(() => resolvePracticeModelFromSettings(settings, "storyboard-video", "gamaimage", "gamaimage")).toThrow();
         expect(() => resolvePracticeModelFromSettings(settings, "storyboard-image", "gamaimage", "storyboard_shot")).toThrow();
-        settings.systemChannels[0].purpose = "production";
-        expect(() => resolvePracticeModelFromSettings(settings, "storyboard-image", "gamaimage", "gamaimage")).toThrow("练习 image 池暂无可用渠道");
     });
     it("resolves the enabled workflow for a bound practice business code", () => {
         const settings = structuredClone(DEFAULT_SETTINGS);
@@ -709,6 +705,7 @@ describe("practice sessions", () => {
         const second = structuredClone(settings);
         second.practiceWorkflowModels = { "storyboard-image": ["practice-image", "practice-image-b"] };
         second.logicalModels.push({ id: "practice-image-b", name: "练习图片 B", capability: "image", enabled: true, bindings: [{ id: "binding-b", channelId: "rh", upstreamModel: "rh-image", enabled: true, priority: 1 }] });
+        expect(resolvePracticeModelFromSettings(second, "storyboard-image", "gamaimage", "gamaimage")).toEqual({ logicalModelId: "gamaimage", capability: "image" });
         expect(resolvePracticeModelFromSettings(second, "storyboard-image", "practice-image-b")).toMatchObject({ logicalModelId: "practice-image-b", capability: "image" });
         expect(resolvePracticeModelFromSettings(second, "storyboard-image", "production-image")).toMatchObject({ logicalModelId: "production-image", capability: "image" });
         expect(() => resolvePracticeModelFromSettings(second, "storyboard-image", undefined, "scene_main_view")).toThrow("当前练习模块没有可用工作流");

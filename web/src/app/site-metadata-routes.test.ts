@@ -50,11 +50,16 @@ describe("site metadata routes", () => {
         expect(result.icons).toEqual([{ src: "/favicon.ico", sizes: "any", purpose: "any" }]);
     });
 
-    it("rewrites the reserved favicon path to the dynamic site icon route before static files", async () => {
+    it("rewrites reserved metadata paths before static files", async () => {
         const rewrites = await nextConfig("phase-production-build").rewrites?.();
 
         expect(rewrites).toEqual({
-            beforeFiles: [{ source: "/favicon.ico", destination: "/api/site-icon" }],
+            beforeFiles: [
+                { source: "/favicon.ico", destination: "/api/site-icon" },
+                // go-oidc 按 `${issuer}/.well-known/openid-configuration` 取发现文档，走重写而不是点号目录。
+                { source: "/.well-known/openid-configuration", destination: "/api/oidc/configuration" },
+                { source: "/.well-known/jwks.json", destination: "/api/oidc/jwks" },
+            ],
             afterFiles: [],
             fallback: [],
         });

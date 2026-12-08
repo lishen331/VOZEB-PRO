@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("create Agent home layout", () => {
     it("keeps Agent input, recent work and reusable public inspiration in one flow", async () => {
         const [page, composer, messages, conversationList, generationControls, preferences, overview, inspiration, previewModal] = await Promise.all([
-            readFile(resolve(process.cwd(), "src/app/(user)/create/page.tsx"), "utf8"),
+            readFile(resolve(process.cwd(), "src/app/(user)/create/create-workbench.tsx"), "utf8"),
             readFile(resolve(process.cwd(), "src/app/(user)/create/components/creative-composer.tsx"), "utf8"),
             readFile(resolve(process.cwd(), "src/app/(user)/create/components/creative-messages.tsx"), "utf8"),
             readFile(resolve(process.cwd(), "src/app/(user)/create/components/creative-conversation-list.tsx"), "utf8"),
