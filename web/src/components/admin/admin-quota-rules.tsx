@@ -114,7 +114,7 @@ export function QuotaRuleTable({
                     />
                 </div>
                 <div className="mt-3 text-[11px] text-[var(--gm-text-3)]">
-                    当前显示{modelCapabilityOptions.find((item) => item.value === activeCapability)?.label}模型；每个数值均表示该模型每次调用扣除的基础积分。生产 GPT Image 2 和指定 Seedance 2.0 的已定价档位使用独立价表，不乘以下全局倍率。
+                    当前显示{modelCapabilityOptions.find((item) => item.value === activeCapability)?.label}模型；每个数值均表示该模型每次调用扣除的基础积分。生产 GPT Image 2、Qwen Image 2.1 和指定 Seedance 2.0 的已定价档位使用独立价表，不乘以下全局倍率。
                 </div>
                 <div className="mt-3 grid gap-x-5 gap-y-2 md:grid-cols-2">
                     {visibleModels.length ? (
