@@ -1,10 +1,11 @@
-import { imageQualityBillingKey, imageResolutionFromRequestValue } from "./image-generation-params";
+import { imageQualityBillingKey, imageResolutionFromRequestValue, type ImageResolution } from "./image-generation-params";
 
-const IMAGE_POINTS = {
-    "1k": { low: 15, medium: 35, high: 69 },
-    "2k": { low: 25, medium: 50, high: 99 },
-    "4k": { low: 35, medium: 79, high: 149 },
-};
+type QualityRates = Readonly<Record<"low" | "medium" | "high", number>>;
+const IMAGE_POINTS = new Map<string, Readonly<Partial<Record<ImageResolution, QualityRates>>>>([
+    ["gpt-image-2", { "1k": { low: 15, medium: 35, high: 69 }, "2k": { low: 25, medium: 50, high: 99 }, "4k": { low: 35, medium: 79, high: 149 } }],
+    ["qwen-image-2.1-pro", { "1k": { low: 25, medium: 58, high: 115 }, "2k": { low: 42, medium: 83, high: 165 } }],
+    ["qwen-image-2.1-turbo", { "1k": { low: 10, medium: 23, high: 46 }, "2k": { low: 17, medium: 33, high: 66 } }],
+]);
 const VIDEO_STANDARD = { "480": 39, "720": 85, "1080": 211 };
 const VIDEO_POINTS = new Map<string, Readonly<Partial<Record<string, number>>>>([
     ["cdance2.0-0807", VIDEO_STANDARD],
@@ -19,10 +20,11 @@ function logicalId(model: string) {
 }
 
 export function closedImagePoints(model: string, resolution: unknown, quality: unknown, count: number) {
-    if (logicalId(model) !== "gpt-image-2") return undefined;
     const tier = imageResolutionFromRequestValue(resolution) || "1k";
+    const rates = IMAGE_POINTS.get(logicalId(model))?.[tier];
+    if (!rates) return undefined;
     const key = imageQualityBillingKey(quality);
-    return IMAGE_POINTS[tier][key === "low" || key === "high" ? key : "medium"] * count;
+    return rates[key === "low" || key === "high" ? key : "medium"] * count;
 }
 
 export function normalizeClosedVideoResolution(value: unknown) {

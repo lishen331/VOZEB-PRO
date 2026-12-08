@@ -39,3 +39,13 @@ describe("closed production media price tables", () => {
         expect(closedImagePoints("gpt-image-2", "auto", undefined, 1)).toBe(35);
     });
 });
+
+it.each([
+    ["qwen-image-2.1-pro", "1k", [25, 58, 115]],
+    ["qwen-image-2.1-pro", "2k", [42, 83, 165]],
+    ["qwen-image-2.1-turbo", "1k", [10, 23, 46]],
+    ["qwen-image-2.1-turbo", "2k", [17, 33, 66]],
+] as const)("prices the approved Qwen tier %s %s", (model, size, prices) => {
+    for (const [i, quality] of ["low", "medium", "high"].entries()) expect(closedImagePoints(model, size, quality, 2)).toBe(prices[i] * 2);
+    expect(closedImagePoints(model, "4k", "medium", 1)).toBeUndefined();
+});
