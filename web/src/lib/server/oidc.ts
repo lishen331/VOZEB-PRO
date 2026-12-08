@@ -68,7 +68,9 @@ function publicJwk(settings: OidcSettings) {
     const jwk = createPublicKey(settings.privateKey).export({ format: "jwk" });
     if (!jwk.n || !jwk.e) throw new Error("OIDC 私钥无效：无法导出 RSA 公钥");
     // RFC 7638 JWK thumbprint：成员按字典序、无空白，作为 kid 保证稳定可复现
-    const thumbprint = createHash("sha256").update(JSON.stringify({ e: jwk.e, kty: "RSA", n: jwk.n })).digest("base64url");
+    const thumbprint = createHash("sha256")
+        .update(JSON.stringify({ e: jwk.e, kty: "RSA", n: jwk.n }))
+        .digest("base64url");
     return { kty: "RSA", n: jwk.n, e: jwk.e, kid: thumbprint, use: "sig", alg: "RS256" };
 }
 
@@ -96,9 +98,7 @@ export function verifyOidcJwt(settings: OidcSettings, token: string): OidcClaims
     const parts = token.split(".");
     if (parts.length !== 3) return null;
     const [headerPart, payloadPart, signaturePart] = parts;
-    const valid = createVerify("RSA-SHA256")
-        .update(`${headerPart}.${payloadPart}`)
-        .verify(createPublicKey(settings.privateKey), Buffer.from(signaturePart, "base64url"));
+    const valid = createVerify("RSA-SHA256").update(`${headerPart}.${payloadPart}`).verify(createPublicKey(settings.privateKey), Buffer.from(signaturePart, "base64url"));
     if (!valid) return null;
     try {
         const claims = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as OidcClaims;
