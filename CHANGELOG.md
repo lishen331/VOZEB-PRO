@@ -4,6 +4,10 @@
 
 - [生图] 兔子 Midjourney 新增普通参考图，保留文生图、原任务查询与最终图片交付。
 
+## v0.8.72
+
+- [积分] Midjourney Imagine 在生产按所选清晰度和画质使用已确认九档价格，画布预估与服务端扣费共用价表。保留原生请求，不改 Nano Banana 2。
+
 ## v0.8.71
 
 - [积分] 兔子 Midjourney Imagine 按 35 积分/任务计费；WCAPIS Nano Banana 2 按实际提交的分辨率和画质分档计费。

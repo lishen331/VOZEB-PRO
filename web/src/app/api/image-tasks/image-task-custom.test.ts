@@ -12,7 +12,7 @@ vi.mock("@/lib/server/internal-origin", () => ({
 
 import { emptyAdvancedConfig, protocolModelConfig } from "@/lib/channel-protocol-registry";
 import type { ImageTask } from "@/lib/server/image-task-store";
-import { readVerifiedSystemAiBusinessRequestId } from "@/lib/server/system-ai-billing";
+import { readVerifiedSystemAiBusinessRequest, readVerifiedSystemAiBusinessRequestId } from "@/lib/server/system-ai-billing";
 import { runCustomImageTask, pollCustomImageTask, resolveDeclarativeImageSize } from "./image-task-custom";
 
 import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
@@ -563,6 +563,8 @@ it("submits ordered Midjourney Image Prompt URLs without adding undocumented JSO
             apiKey: "fixture",
             apiFormat: "openai",
             model: "mj_imagine",
+            resolution: "4k",
+            quality: "high",
             advancedConfig: sanitizeAdvancedConfig({ ...emptyAdvancedConfig(), ...protocolModelConfig("tuzi-midjourney", "image") }),
         },
     } as unknown as ImageTask;
@@ -570,6 +572,7 @@ it("submits ordered Midjourney Image Prompt URLs without adding undocumented JSO
     await expect(submit(task)).resolves.toMatchObject({ pending: { id: "mj-reference-task" } });
     const [url, init] = mocks.fetchInternalApi.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost/api/ai/system/fixture-channel/mj/submit/imagine");
+    expect(readVerifiedSystemAiBusinessRequest(new Headers(init.headers), "mj_imagine", "mj_imagine")).toMatchObject({ midjourneyTier: "4k:high" });
     expect(JSON.parse(String(init.body))).toEqual({ prompt: "https://cdn.example.com/first%20image.png https://cdn.example.com/second.png?fixture=signed Add an umbrella --ar 16:9" });
     await expect(submit({ ...task, references: [{ dataUrl: "", url: "http://127.0.0.1/private.png" }] })).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);
     await expect(submit({ ...task, references: [{ dataUrl: "", url: "https://user:pass@cdn.example.com/private.png" }] })).rejects.toBeInstanceOf(GenerationSubmissionSafeFailure);

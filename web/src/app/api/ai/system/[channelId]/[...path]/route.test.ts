@@ -1010,7 +1010,19 @@ describe("async image task protocols", () => {
         expect(JSON.stringify(events)).not.toContain("private-signature");
     });
 
-    it("forwards native Midjourney submit/query with model-level routing and bills only the authorized submit", async () => {
+    it.each([
+        ["1k:low", 35],
+        ["1k:medium", 82],
+        ["1k:high", 161],
+        ["2k:low", 58],
+        ["2k:medium", 117],
+        ["2k:high", 231],
+        ["4k:low", 82],
+        ["4k:medium", 184],
+        ["4k:high", 348],
+        [undefined, 35],
+        ["forged", 0],
+    ] as const)("forwards native MJ and bills only the submit for tier %s", async (tier, fixedCost) => {
         const model = "mj_imagine";
         mocks.taskAccess.mockResolvedValue(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         mocks.getAuthSettings.mockResolvedValue({
@@ -1026,11 +1038,21 @@ describe("async image task protocols", () => {
         const accepted = { code: 1, description: "accepted", result: "task_mj" };
         const preview = { status: "IN_PROGRESS", imageUrl: "https://fixture.invalid/preview.png" };
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(accepted)).mockResolvedValueOnce(Response.json(preview));
-        const headers = { "content-type": "application/json", ...systemModelHeaders(model, model) };
+        const headers = {
+            "content-type": "application/json",
+            ...systemAiBillingHeaders(model, "image-task-mj", model, "production", undefined, tier === "forged" ? "4k:high" : tier),
+            ...(tier === "forged" ? { "x-vozeb-pro-mj-price-tier": "1k:low" } : {}),
+        };
         const body = { prompt: "fixture prompt" };
         const create = await POST(new Request("http://localhost/api/ai/system/channel-one/mj/submit/imagine", { method: "POST", headers, body: JSON.stringify(body) }), {
             params: Promise.resolve({ channelId: "channel-one", path: ["mj", "submit", "imagine"] }),
         });
+        if (tier === "forged") {
+            expect(create.status).toBe(403);
+            expect(mocks.chargeGeneration).not.toHaveBeenCalled();
+            expect(fetchMock).not.toHaveBeenCalled();
+            return;
+        }
         const poll = () =>
             GET(new Request("http://localhost/api/ai/system/channel-one/mj/task/task_mj/fetch", { headers }), {
                 params: Promise.resolve({ channelId: "channel-one", path: ["mj", "task", "task_mj", "fetch"] }),
@@ -1040,8 +1062,9 @@ describe("async image task protocols", () => {
         expect((await poll()).status).toBe(404);
         expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://fixture.invalid/mj/submit/imagine", "https://fixture.invalid/mj/task/task_mj/fetch"]);
         expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0]?.[1]?.body as ArrayBuffer))).toEqual(body);
+        expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).has("x-vozeb-pro-mj-price-tier")).toBe(false);
         expect(mocks.taskAccess).toHaveBeenCalledWith({ userId: "user-one", capability: "image", channelId: "channel-one", upstreamModel: model, upstreamTaskId: "task_mj" });
-        expect(mocks.chargeGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model, units: 1, usageKind: "image", fixedCost: 35 }));
+        expect(mocks.chargeGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model, units: 1, usageKind: "image", fixedCost }));
         expect(mocks.refundUserPoints).not.toHaveBeenCalled();
     });
 

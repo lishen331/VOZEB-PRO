@@ -66,10 +66,13 @@ it.each([
     expect(["low", "medium", "high"].map((quality) => approvedImageTierPoints(family, resolution, quality))).toEqual(points);
 });
 
-it("charges MJ per Imagine task at the floor; it has no selectable size or quality in the upstream contract", () => {
-    expect(closedImagePoints("system::mj_imagine", "4k", "high", 2)).toBe(70);
-    expect(closedImagePoints("mj_imagine", "auto", undefined, 1)).toBe(35);
-    expect(closedImagePoints("mj_upscale", "1k", "low", 1)).toBeUndefined();
+it.each([
+    ["1k", [35, 82, 161]],
+    ["2k", [58, 117, 231]],
+    ["4k", [82, 184, 348]],
+] as const)("charges MJ at the approved %s tiers", (resolution, rates) => {
+    expect(["low", "medium", "high"].map((quality) => closedImagePoints("system::mj_imagine", resolution, quality, 2))).toEqual(rates.map((rate) => rate * 2));
+    expect(closedImagePoints("mj_upscale", resolution, "high", 1)).toBeUndefined();
 });
 
 it("activates the Banana 2 tariff only on the verified logical ID", () => {

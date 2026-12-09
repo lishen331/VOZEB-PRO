@@ -1,3 +1,4 @@
+import { midjourneyPriceTier } from "@/lib/closed-model-pricing";
 import { isOfficialWorkflowQueryPath, queryRunningHubTask } from "@/lib/server/runninghub-provider";
 import type { ImageTask } from "@/lib/server/image-task-store";
 import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
@@ -61,7 +62,7 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
             throw new GenerationSubmissionSafeFailure("兔子 Midjourney 参考图无法读取，请重新上传图片或使用可公开读取的 HTTPS 图片链接");
         });
         const url = taskUrl(config, advanced.createPath, origin);
-        const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext);
+        const headers = taskHeaders(config, cookie, imagePointsIdempotencyKey(task), task.billingContext, config.executionProfile === "open-source-practice" ? undefined : midjourneyPriceTier(config));
         headers.set("content-type", "application/json");
         const text = task.upstreamPrompt || buildImageTaskPrompt(task);
         const body = JSON.stringify({ prompt: references.length ? [...references, text].join(" ") : text });

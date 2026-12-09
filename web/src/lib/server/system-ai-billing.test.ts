@@ -54,6 +54,13 @@ describe("system AI billing helpers", () => {
         expect(readVerifiedSystemAiBusinessRequest(headers, "writer", "vendor-text")).toBeUndefined();
     });
 
+    it("never trusts a modified Midjourney billing tier", () => {
+        const headers = new Headers(systemAiBillingHeaders("mj_imagine", "task-mj", "mj_imagine", "production", undefined, "4k:medium"));
+        expect(readVerifiedSystemAiBusinessRequest(headers, "mj_imagine", "mj_imagine")).toMatchObject({ midjourneyTier: "4k:medium" });
+        headers.set("x-vozeb-pro-mj-price-tier", "1k:low");
+        expect(readVerifiedSystemAiBusinessRequest(headers, "mj_imagine", "mj_imagine")).toBeUndefined();
+    });
+
     it("binds the local billing key and request fingerprint to separate identities", () => {
         const identity = { userId: "user-one", businessRequestId: "task-one", logicalModel: "writer", channelId: "channel-one", upstreamModel: "vendor-text", callType: "text:create:/chat/completions" };
         const firstKey = systemAiPointsIdempotencyKey(identity);
