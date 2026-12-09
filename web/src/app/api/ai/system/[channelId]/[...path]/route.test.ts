@@ -1015,7 +1015,7 @@ describe("async image task protocols", () => {
         mocks.taskAccess.mockResolvedValue(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         mocks.getAuthSettings.mockResolvedValue({
             generationPointMultipliers: {},
-            logicalModels: [logicalModel("tuzi-mj", "image", model)],
+            logicalModels: [logicalModel(model, "image", model)],
             systemChannels: [
                 {
                     ...channel("channel-one", "https://fixture.invalid", model, "tuzi-image-task", "/mj/submit/imagine", "/mj/task/:task_id/fetch"),
@@ -1026,7 +1026,7 @@ describe("async image task protocols", () => {
         const accepted = { code: 1, description: "accepted", result: "task_mj" };
         const preview = { status: "IN_PROGRESS", imageUrl: "https://fixture.invalid/preview.png" };
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(accepted)).mockResolvedValueOnce(Response.json(preview));
-        const headers = { "content-type": "application/json", ...systemModelHeaders("tuzi-mj", model) };
+        const headers = { "content-type": "application/json", ...systemModelHeaders(model, model) };
         const body = { prompt: "fixture prompt" };
         const create = await POST(new Request("http://localhost/api/ai/system/channel-one/mj/submit/imagine", { method: "POST", headers, body: JSON.stringify(body) }), {
             params: Promise.resolve({ channelId: "channel-one", path: ["mj", "submit", "imagine"] }),
@@ -1041,7 +1041,7 @@ describe("async image task protocols", () => {
         expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://fixture.invalid/mj/submit/imagine", "https://fixture.invalid/mj/task/task_mj/fetch"]);
         expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0]?.[1]?.body as ArrayBuffer))).toEqual(body);
         expect(mocks.taskAccess).toHaveBeenCalledWith({ userId: "user-one", capability: "image", channelId: "channel-one", upstreamModel: model, upstreamTaskId: "task_mj" });
-        expect(mocks.consumeUserPoints).toHaveBeenCalledExactlyOnceWith("user-one", "tuzi-mj", 1, "image", expect.any(String), expect.any(String));
+        expect(mocks.chargeGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model, units: 1, usageKind: "image", fixedCost: 35 }));
         expect(mocks.refundUserPoints).not.toHaveBeenCalled();
     });
 
@@ -1510,6 +1510,7 @@ it("routes WCAPIS Seedance literally and bills using metadata resolution without
 
 it.each([
     ["gpt-image-2", "images/generations", { n: 2, quality: "medium", size: "2160x3840" }, 158],
+    ["nano-banana2", "images/generations", { n: 1, quality: "high", size: "3840x2160" }, 431],
     ["cdance2.0-0807", "video/generations", { resolution: "720p", duration: 5 }, 425],
     ["doubao-seedance-2-0-260128", "contents/generations/tasks", { resolution: "480p", duration: 5 }, 195],
 ])("applies the production tariff for %s by logical model, not the upstream alias", async (model, path, parameters, fixedCost) => {

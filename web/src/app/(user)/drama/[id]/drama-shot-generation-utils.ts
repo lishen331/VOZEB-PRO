@@ -1,8 +1,7 @@
 import type { DramaAssetReference, DramaProject, DramaShot } from "../types";
 import type { useEffectiveConfig } from "@/stores/use-config-store";
 import { resolveDramaGenerationSize } from "@/lib/drama-image-size";
-import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
-import { imageResolutionBillingKey } from "@/lib/image-generation-params";
+import { closedVideoPoints, quoteClosedImagePoints } from "@/lib/closed-model-pricing";
 import type { ReferenceImage } from "@/types/image";
 import type { VideoReferenceRole } from "@/lib/video-reference-contract";
 
@@ -45,7 +44,7 @@ export function estimateTaskPoints(config: ReturnType<typeof useEffectiveConfig>
     if (config.apiSource === "system") {
         const exact =
             type === "image"
-                ? closedImagePoints(model, config.size?.trim().toLowerCase() === "auto" ? "auto" : imageResolutionBillingKey({ model, resolution: config.imageResolution, quality: config.quality, size: config.size }), config.quality, 1)
+                ? quoteClosedImagePoints({ model, resolution: config.imageResolution, quality: config.quality, size: config.size }, 1)
                 : type === "video"
                   ? closedVideoPoints(model, config.vquality, duration, config.generationPointMultipliers.videoSeconds["-1"])
                   : undefined;

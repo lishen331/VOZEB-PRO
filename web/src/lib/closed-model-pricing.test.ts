@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closedImagePoints, closedVideoPoints } from "./closed-model-pricing";
+import { approvedImageTierPoints, closedImagePoints, closedVideoPoints } from "./closed-model-pricing";
 
 describe("closed production media price tables", () => {
     it.each([
@@ -48,4 +48,33 @@ it.each([
 ] as const)("prices the approved Qwen tier %s %s", (model, size, prices) => {
     for (const [i, quality] of ["low", "medium", "high"].entries()) expect(closedImagePoints(model, size, quality, 2)).toBe(prices[i] * 2);
     expect(closedImagePoints(model, "4k", "medium", 1)).toBeUndefined();
+});
+
+it.each([
+    ["midjourney", "1k", [35, 82, 161]],
+    ["midjourney", "2k", [58, 117, 231]],
+    ["midjourney", "4k", [82, 184, 348]],
+    ["banana2", "1k", [45, 105, 207]],
+    ["banana2", "2k", [68, 135, 268]],
+    ["banana2", "4k", [101, 229, 431]],
+    ["bananaPro", "1k", [90, 210, 414]],
+    ["bananaPro", "2k", [90, 180, 356]],
+    ["bananaPro", "4k", [161, 363, 685]],
+    ["banana", "1k", [26, 61, 121]],
+    ["banana2Lite", "1k", [23, 53, 104]],
+] as const)("records approved prices for %s %s", (family, resolution, points) => {
+    expect(["low", "medium", "high"].map((quality) => approvedImageTierPoints(family, resolution, quality))).toEqual(points);
+});
+
+it("charges MJ per Imagine task at the floor; it has no selectable size or quality in the upstream contract", () => {
+    expect(closedImagePoints("system::mj_imagine", "4k", "high", 2)).toBe(70);
+    expect(closedImagePoints("mj_imagine", "auto", undefined, 1)).toBe(35);
+    expect(closedImagePoints("mj_upscale", "1k", "low", 1)).toBeUndefined();
+});
+
+it("activates the Banana 2 tariff only on the verified logical ID", () => {
+    expect(closedImagePoints("system::nano-banana2", "3840x2160", "low", 1)).toBe(101);
+    expect(closedImagePoints("nano-banana2", "auto", undefined, 1)).toBe(105);
+    expect(closedImagePoints("nano-banana-2", "2k", "high", 1)).toBeUndefined();
+    expect(closedImagePoints("nano-banana-pro-4k-vip", "4k", "high", 1)).toBeUndefined();
 });

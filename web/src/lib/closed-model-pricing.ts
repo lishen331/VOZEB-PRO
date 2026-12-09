@@ -1,10 +1,28 @@
-import { imageQualityBillingKey, imageResolutionFromRequestValue, type ImageResolution } from "./image-generation-params";
+import { imageQualityBillingKey, imageResolutionBillingKey, imageResolutionFromRequestValue, normalizeImageResolution, type ImageResolution } from "./image-generation-params";
 
-type QualityRates = Readonly<Record<"low" | "medium" | "high", number>>;
+type QualityRates = readonly [low: number, medium: number, high: number];
+const APPROVED_IMAGE_TIERS = {
+    midjourney: { "1k": [35, 82, 161], "2k": [58, 117, 231], "4k": [82, 184, 348] },
+    banana2: { "1k": [45, 105, 207], "2k": [68, 135, 268], "4k": [101, 229, 431] },
+    bananaPro: { "1k": [90, 210, 414], "2k": [90, 180, 356], "4k": [161, 363, 685] },
+    banana: { "1k": [26, 61, 121] },
+    banana2Lite: { "1k": [23, 53, 104] },
+} as const satisfies Record<string, Partial<Record<ImageResolution, QualityRates>>>;
+
+function qualityIndex(quality: unknown) {
+    const key = imageQualityBillingKey(quality);
+    return key === "low" ? 0 : key === "high" ? 2 : 1;
+}
+
+export function approvedImageTierPoints(family: keyof typeof APPROVED_IMAGE_TIERS, resolution: ImageResolution, quality: unknown) {
+    const tiers: Partial<Record<ImageResolution, QualityRates>> = APPROVED_IMAGE_TIERS[family];
+    return tiers[resolution]?.[qualityIndex(quality)];
+}
+
 const IMAGE_POINTS = new Map<string, Readonly<Partial<Record<ImageResolution, QualityRates>>>>([
-    ["gpt-image-2", { "1k": { low: 15, medium: 35, high: 69 }, "2k": { low: 25, medium: 50, high: 99 }, "4k": { low: 35, medium: 79, high: 149 } }],
-    ["qwen-image-2.1-pro", { "1k": { low: 25, medium: 58, high: 115 }, "2k": { low: 42, medium: 83, high: 165 } }],
-    ["qwen-image-2.1-turbo", { "1k": { low: 10, medium: 23, high: 46 }, "2k": { low: 17, medium: 33, high: 66 } }],
+    ["gpt-image-2", { "1k": [15, 35, 69], "2k": [25, 50, 99], "4k": [35, 79, 149] }],
+    ["qwen-image-2.1-pro", { "1k": [25, 58, 115], "2k": [42, 83, 165] }],
+    ["qwen-image-2.1-turbo", { "1k": [10, 23, 46], "2k": [17, 33, 66] }],
 ]);
 const VIDEO_STANDARD = { "480": 39, "720": 85, "1080": 211 };
 const VIDEO_POINTS = new Map<string, Readonly<Partial<Record<string, number>>>>([
@@ -21,10 +39,23 @@ function logicalId(model: string) {
 
 export function closedImagePoints(model: string, resolution: unknown, quality: unknown, count: number) {
     const tier = imageResolutionFromRequestValue(resolution) || "1k";
-    const rates = IMAGE_POINTS.get(logicalId(model))?.[tier];
-    if (!rates) return undefined;
-    const key = imageQualityBillingKey(quality);
-    return rates[key === "low" || key === "high" ? key : "medium"] * count;
+    const id = logicalId(model);
+    // Imagine accepts a prompt, not independently selectable resolution or quality.
+    if (id === "mj_imagine") return APPROVED_IMAGE_TIERS.midjourney["1k"][0] * count;
+    const rates = id === "nano-banana2" ? APPROVED_IMAGE_TIERS.banana2[tier] : IMAGE_POINTS.get(id)?.[tier];
+    return rates ? rates[qualityIndex(quality)] * count : undefined;
+}
+
+/** Match the production image request when quoting before the provider payload exists. */
+export function quoteClosedImagePoints(input: { model: string; size?: string; resolution?: string; quality?: string }, count: number) {
+    const size = input.size?.trim().toLowerCase();
+    if (logicalId(input.model) === "nano-banana2") {
+        // WCAPIS only sends pixels for an explicit size or a resolution paired with a ratio.
+        const tier = imageResolutionFromRequestValue(size) || (size && size !== "auto" ? normalizeImageResolution(input.resolution) : undefined);
+        const quality = input.quality?.toLowerCase();
+        return closedImagePoints(input.model, tier, quality === "low" || quality === "high" ? quality : undefined, count);
+    }
+    return closedImagePoints(input.model, size === "auto" ? "auto" : imageResolutionBillingKey(input), input.quality, count);
 }
 
 export function normalizeClosedVideoResolution(value: unknown) {
