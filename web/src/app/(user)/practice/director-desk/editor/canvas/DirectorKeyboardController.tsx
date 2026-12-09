@@ -64,7 +64,7 @@ export function getDirectorMovementDirection(intent: DirectorMovementIntent, cam
 export function isEditableDirectorEventTarget(target: EventTarget | null) {
     if (typeof Element === "undefined" || !(target instanceof Element)) return false;
 
-    if (target.closest("input, textarea, select, button")) return true;
+    if (target.closest("input, textarea, select, button, .ant-select-dropdown")) return true;
 
     let element: Element | null = target;
     while (element) {

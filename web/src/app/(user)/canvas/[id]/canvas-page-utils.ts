@@ -8,11 +8,10 @@ import { parseServerMediaUrl, serverMediaUrl } from "@/services/server-media-sto
 import { defaultConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import { CANVAS_CONFIG_NODE_HEIGHT, NODE_DEFAULT_SIZE } from "../constants";
-import type { CanvasImageAngleParams } from "../components/canvas-node-angle-dialog";
 import type { NodeGenerationInput } from "../components/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "../components/canvas-node-prompt-panel";
 import { resolveCanvasGenerationModel } from "../utils/canvas-node-config";
-import { nodeSizeFromRatio, resizeImageNodeToNaturalRatio } from "../utils/canvas-node-size";
+import { nodeSizeFromRatio, resizeImageNodeToNaturalRatio, resizeProcessedVideoNode } from "../utils/canvas-node-size";
 import { PANORAMA_IMAGE_SIZE } from "../utils/canvas-panorama";
 import { isAgentInternalNode } from "../utils/canvas-auto-layout";
 import { canvasContainerWireSourceIds } from "../utils/canvas-container-group";
@@ -278,14 +277,15 @@ export function prepareCanvasImages(nodes: CanvasNodeData[]) {
     return nodes.map((node) => {
         const content = node.metadata?.content;
         const fallbackContent = generatedContentFallback(content, node.metadata?.remoteUrl, node.metadata?.serverUrl);
-        if (!node.metadata || (!node.metadata.storageKey && !content?.startsWith("blob:") && content)) return resizePreparedImage(node);
+        if (!node.metadata || (!node.metadata.storageKey && !content?.startsWith("blob:") && content)) return prepareMediaLayout(node);
         const stableContent = node.metadata.storageKey ? serverMediaUrl(node.metadata.storageKey, fallbackContent) : fallbackContent;
-        if (!stableContent || stableContent === content) return resizePreparedImage(node);
-        return resizePreparedImage({ ...node, metadata: { ...node.metadata, content: stableContent } });
+        if (!stableContent || stableContent === content) return prepareMediaLayout(node);
+        return prepareMediaLayout({ ...node, metadata: { ...node.metadata, content: stableContent } });
     });
 }
 
-function resizePreparedImage(node: CanvasNodeData) {
+function prepareMediaLayout(node: CanvasNodeData) {
+    if (node.type === CanvasNodeType.Video && node.metadata?.videoProcessing && node.metadata.content) return resizeProcessedVideoNode(node);
     if (!isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Panorama) return node;
     const naturalWidth = node.metadata?.naturalWidth;
     const naturalHeight = node.metadata?.naturalHeight;
@@ -498,17 +498,5 @@ export function isHiddenBatchConnectionEndpoint(node: CanvasNodeData, nodes: Can
     return Boolean(root && !root.metadata?.imageBatchExpanded);
 }
 
-const SHOT_SIZE_LABELS: Record<CanvasImageAngleParams["shotSize"], string> = { closeup: "特写", near: "近景", medium: "中景", wide: "全景", far: "远景" };
-
-export function buildAngleLabel(params: CanvasImageAngleParams) {
-    const horizontal =
-        params.horizontalAngle === 0 ? "正面视角" : Math.abs(params.horizontalAngle) === 180 ? "背面视角（向右旋转 180 度）" : params.horizontalAngle > 0 ? `向右旋转 ${params.horizontalAngle} 度` : `向左旋转 ${Math.abs(params.horizontalAngle)} 度`;
-    const pitch = params.pitchAngle === 0 ? "水平视角" : params.pitchAngle > 0 ? `俯视 ${params.pitchAngle} 度` : `仰视 ${Math.abs(params.pitchAngle)} 度`;
-    const shotSize = params.usePrompt ? SHOT_SIZE_LABELS[params.shotSize] : "";
-    return ["AI 多角度", horizontal, pitch, shotSize, params.wideAngle ? "广角" : "标准镜头"].filter(Boolean).join("，");
-}
-
-export function buildAnglePrompt(params: CanvasImageAngleParams) {
-    const shotSize = params.usePrompt ? `景别${SHOT_SIZE_LABELS[params.shotSize]}，` : "";
-    return `基于参考图重新生成同一主体的新视角，保持主体、颜色、材质和画面风格一致，不要只做透视变形。${buildAngleLabel(params)}。${shotSize ? `${shotSize}镜头不做裁切外的额外变形。` : ""}`;
-}
+// buildAngleLabel / buildAnglePrompt 已移至共享模块；此处保留 re-export 供现有调用方使用。
+export { buildAngleLabel, buildAnglePrompt } from "@/lib/angle/angle-presets";

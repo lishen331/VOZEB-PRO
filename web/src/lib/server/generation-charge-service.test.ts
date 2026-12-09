@@ -60,6 +60,18 @@ describe("generation charge service", () => {
         expect(mocks.consumeUserPoints).toHaveBeenCalledWith("student-a", "image-model", 5, "image", "generation-a", "fingerprint-a");
     });
 
+    it("passes the fixed price to the personal wallet and uses the wallet receipt total", async () => {
+        mocks.consumeUserPoints.mockResolvedValue({ recordId: "point-a", cost: 4, permanentRemaining: 4, dailyRemaining: 1 });
+        await expect(chargeGeneration({ ...input, billingContext: undefined, fixedCost: 6 })).resolves.toMatchObject({ cost: 4 });
+        expect(mocks.consumeUserPoints).toHaveBeenCalledWith("student-a", "image-model", 5, "image", "generation-a", "fingerprint-a", { fixedCost: 6 });
+    });
+
+    it("debits the exact price from the school account and advances, rather than multiplying it", async () => {
+        await expect(chargeGeneration({ ...input, fixedCost: 6 })).resolves.toMatchObject({ cost: 6 });
+        expect(mocks.compute.consumeGroupSchoolPoints).toHaveBeenCalledWith("school-a", "group-a", 3, expect.anything());
+        expect(mocks.compute.updatePersonalAdvance).toHaveBeenCalledWith("advance-a", expect.objectContaining({ consumedPoints: 3, remainingPoints: 1 }));
+    });
+
     it("splits school points and personal advances atomically", async () => {
         const result = await chargeGeneration(input);
         expect(result).toMatchObject({ receiptId: "school:generation-a", sources: ["group_school_points", "group_personal_advance"], cost: 5 });

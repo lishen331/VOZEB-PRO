@@ -4,6 +4,7 @@ import type { Asset, CreateLibraryAssetInput } from "@/lib/library-asset-contrac
 import type { DramaLibraryAssetType } from "@/lib/drama-lab-library-assets";
 import { createLibraryAsset, deleteLibraryAsset, getLibraryAsset, listLibraryAssetPage, updateLibraryAsset } from "@/lib/server/library-asset-store";
 import { deleteUserMediaAssetsCascade } from "@/lib/server/user-media-deletion-service";
+import { getPracticeTenantIfActive } from "@/lib/server/practice-tenant-scope";
 
 export class LibraryAssetServiceError extends Error {
     constructor(
@@ -14,11 +15,12 @@ export class LibraryAssetServiceError extends Error {
     }
 }
 
-export function listLibraryAssetPageForUser(userId: string, input: { page?: unknown; pageSize?: unknown; kind?: unknown; keyword?: unknown; category?: unknown; dramaAssetType?: unknown }) {
+export function listLibraryAssetPageForUser(userId: string, input: { page?: unknown; pageSize?: unknown; view?: unknown; kind?: unknown; keyword?: unknown; category?: unknown; dramaAssetType?: unknown }) {
     const kind = input.kind === "text" || input.kind === "image" || input.kind === "video" || input.kind === "audio" ? input.kind : undefined;
     return listLibraryAssetPage(userId, {
         page: positiveInteger(input.page, 1, 1_000_000),
         pageSize: positiveInteger(input.pageSize, 20, 100),
+        view: input.view === "my-assets" ? input.view : undefined,
         kind,
         keyword: cleanText(input.keyword, 160),
         category: cleanText(input.category, 160),
@@ -30,15 +32,22 @@ function normalizeDramaAssetType(value: unknown): DramaLibraryAssetType | undefi
     return value === "character" || value === "scene" || value === "prop" ? value : undefined;
 }
 
-export function createLibraryAssetForUser(userId: string, value: unknown) {
+export async function createLibraryAssetForUser(userId: string, value: unknown) {
     const now = new Date().toISOString();
-    return createLibraryAsset(userId, normalizeAsset(value, { id: `asset-${nanoid()}`, createdAt: now, updatedAt: now }));
+    const asset = normalizeAsset(value, { id: `asset-${nanoid()}`, createdAt: now, updatedAt: now });
+    const batchId = object(object(object(value).metadata).directorDeskPractice).batchId;
+    if (asset.kind === "image" && asset.source === "practice-director-desk" && typeof batchId === "string" && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(batchId)) {
+        const scope = await getPracticeTenantIfActive(userId);
+        if (scope) asset.metadata = { ...asset.metadata, directorDeskPractice: { batchId, schoolId: scope.schoolId } };
+    }
+    return createLibraryAsset(userId, asset);
 }
 
 export async function updateLibraryAssetForUser(userId: string, id: string, value: unknown) {
     const current = await getLibraryAsset(userId, cleanText(id, 160));
     if (!current) throw new LibraryAssetServiceError("素材不存在", 404);
     const asset = normalizeAsset(value, { id: current.id, createdAt: current.createdAt, updatedAt: new Date().toISOString() });
+    if (current.metadata?.directorDeskPractice) asset.metadata = { ...asset.metadata, directorDeskPractice: current.metadata.directorDeskPractice };
     const updated = await updateLibraryAsset(userId, asset);
     if (!updated) throw new LibraryAssetServiceError("素材不存在", 404);
     return updated;
@@ -56,6 +65,8 @@ function normalizeAsset(value: unknown, identity: Pick<Asset, "id" | "createdAt"
     const kind = input.kind === "image" || input.kind === "video" || input.kind === "audio" ? input.kind : "text";
     const title = cleanText(input.title, 160);
     if (!title) throw new LibraryAssetServiceError("素材名称不能为空", 400);
+    const metadata = { ...object(input.metadata) };
+    delete metadata.directorDeskPractice;
     const base = {
         ...identity,
         kind,
@@ -67,7 +78,7 @@ function normalizeAsset(value: unknown, identity: Pick<Asset, "id" | "createdAt"
             .slice(0, 30),
         source: optionalText(input.source, 160),
         note: optionalText(input.note, 2000),
-        metadata: object(input.metadata),
+        metadata,
     };
     const data = object(input.data);
     if (kind === "text") return { ...base, kind, data: { content: cleanText(data.content, 100_000) } };

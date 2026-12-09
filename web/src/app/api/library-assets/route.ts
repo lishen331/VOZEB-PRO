@@ -12,6 +12,7 @@ export async function GET(request: Request) {
     const page = await listLibraryAssetPageForUser(user.id, {
         page: params.get("page"),
         pageSize: params.get("pageSize"),
+        view: params.get("view"),
         kind: params.get("kind"),
         keyword: params.get("keyword"),
         category: params.get("category"),

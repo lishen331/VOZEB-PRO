@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { loginHref } from "@/lib/login-navigation";
 import { oidcSettings } from "@/lib/server/oidc";
 import { createOidcAuthorizationCode } from "@/lib/server/oidc-authorization-code-repository";
+import { resolvePublicRequestOrigin } from "@/lib/server/public-request-origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,8 +45,9 @@ export async function GET(request: Request) {
 
     const user = await getCurrentUser();
     if (!user) {
+        // 容器内的 request.url 是内部绑定地址（0.0.0.0:3000），必须按转发头还原公网 origin
         const nextPath = `${url.pathname}${url.search}`;
-        return NextResponse.redirect(new URL(loginHref(nextPath), request.url).toString(), 302);
+        return NextResponse.redirect(new URL(loginHref(nextPath), resolvePublicRequestOrigin(request)).toString(), 302);
     }
     if (user.status !== "active") return redirectBack({ error: "access_denied", error_description: "账号已被禁用", state });
 

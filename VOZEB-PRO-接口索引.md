@@ -1,6 +1,6 @@
 # VOZEB PRO 接口索引
 
-> 生成日期：2026-12-08。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **459** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
+> 生成日期：2026-12-09。枚举来源仅为 `web/src/app/api/**/route.ts`；当前共 **463** 个 Route 文件。每个文件一行，多种 HTTP 方法合并显示。
 
 ## 使用说明
 
@@ -23,9 +23,9 @@
 
 ## 接口总览
 
-- Route 文件：**454**
-- 方法出现次数：DELETE 66、GET 233、HEAD 6、PATCH 64、POST 253、PUT 18
-- 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 5、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`one-click-film` 45、`points` 1、`practice` 29、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
+- Route 文件：**463**
+- 方法出现次数：DELETE 67、GET 241、HEAD 6、PATCH 64、POST 257、PUT 20
+- 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 6、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`oidc` 5、`one-click-film` 45、`points` 1、`practice` 32、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
 
 ## 按业务域索引
 
@@ -125,7 +125,7 @@
 | PATCH | `/api/admin/practice-script/agents/[agentKey]` | 管理员 | [route.ts](web/src/app/api/admin/practice-script/agents/[agentKey]/route.ts) | [postgres](web/src/lib/server/database/postgres.ts)<br>[script-agent-domain](web/src/lib/server/script-agent-domain.ts)<br>[script-agent-skills](web/src/lib/server/script-agent-skills.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / practice-script / agents / [agentKey]：更新 |
 | GET | `/api/admin/practice-script/overview` | 管理员 | [route.ts](web/src/app/api/admin/practice-script/overview/route.ts) | [postgres](web/src/lib/server/database/postgres.ts)<br>[script-agent-repository](web/src/lib/server/database/script-agent-repository.ts)<br>[script-agent-skills](web/src/lib/server/script-agent-skills.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / practice-script / 概览：查询 |
 | GET, POST | `/api/admin/prompts` | 管理员 | [route.ts](web/src/app/api/admin/prompts/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 管理后台 / 提示词：查询、提交/执行 |
-| DELETE, PATCH | `/api/admin/prompts/[id]` | 管理员 | [route.ts](web/src/app/api/admin/prompts/[id]/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 管理后台 / 提示词 / 单项：更新、删除 |
+| DELETE, PATCH | `/api/admin/prompts/[id]` | 管理员 | [route.ts](web/src/app/api/admin/prompts/[id]/route.ts) | [store](web/src/lib/auth/store.ts)<br>[store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 编辑公共提示词，按 published 上架或下架，以及删除记录 |
 | GET, POST | `/api/admin/rbac/administrators` | 管理员 | [route.ts](web/src/app/api/admin/rbac/administrators/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / administrators：查询、提交/执行 |
 | DELETE, PATCH | `/api/admin/rbac/administrators/[id]` | 管理员 | [route.ts](web/src/app/api/admin/rbac/administrators/[id]/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / administrators / 单项：更新、删除 |
 | GET, POST | `/api/admin/rbac/roles` | 管理员 | [route.ts](web/src/app/api/admin/rbac/roles/route.ts) | [platform-rbac-service](web/src/lib/server/platform-rbac-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / rbac / roles：查询、提交/执行 |
@@ -154,7 +154,7 @@
 | GET | `/api/admin/schools/[id]/compute/ledger` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/compute/ledger/route.ts) | [school-compute-service](web/src/lib/server/school-compute-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、管理配置、审计日志 | 管理后台 / schools / 单项 / compute / ledger：查询 |
 | GET, POST | `/api/admin/schools/[id]/members` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/members/route.ts) | [admin-school-member-points-service](web/src/lib/server/admin-school-member-points-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-domain](web/src/lib/school-domain.ts) | PostgreSQL、管理配置、审计日志 | 按学校分页查询成员；批量调整所选成员个人永久积分并记录流水 |
 | POST | `/api/admin/schools/[id]/members/[membershipId]/points-adjustments` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/members/[membershipId]/points-adjustments/route.ts) | [admin-school-member-points-service](web/src/lib/server/admin-school-member-points-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-domain](web/src/lib/school-domain.ts) | PostgreSQL、积分/商业事务 | 管理后台 / schools / 单项 / members / [membershipId] / points-adjustments：提交/执行 |
-| GET, POST | `/api/admin/schools/[id]/points-batches` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-points-batch](web/src/lib/school-points-batch.ts) | PostgreSQL、积分/商业事务 | 产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次 |
+| GET, POST | `/api/admin/schools/[id]/points-batches` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-points-batch](web/src/lib/school-points-batch.ts) | PostgreSQL、积分/商业事务 | 产教运营和财务管理双权限；按学校冻结增加、扣减或清零的积分预览名单，也可分页查询已确认批次 |
 | GET, POST | `/api/admin/schools/[id]/points-batches/[batchId]` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/[batchId]/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts) | PostgreSQL、积分/商业事务 | 产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水 |
 | GET | `/api/admin/schools/[id]/points-batches/[batchId]/events` | 管理员 | [route.ts](web/src/app/api/admin/schools/[id]/points-batches/[batchId]/events/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[school-api-response](web/src/lib/server/school-api-response.ts)<br>[school-points-batch](web/src/lib/school-points-batch.ts) | PostgreSQL、积分/商业事务 | 按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限 |
 | GET, PATCH | `/api/admin/settings` | 管理员 | [route.ts](web/src/app/api/admin/settings/route.ts) | [binding-verification-store](web/src/lib/server/binding-verification-store.ts)<br>[admin-channel-config](web/src/lib/server/admin-channel-config.ts)<br>[binding-verification-policy](web/src/lib/server/binding-verification-policy.ts) | PostgreSQL、加密渠道配置、模型上游 | 管理后台 / 系统设置：查询、更新 |
@@ -182,7 +182,7 @@
 | POST | `/api/agent/lyrics-writing` | 混合 | [route.ts](web/src/app/api/agent/lyrics-writing/route.ts) | [prompt-optimization-service](web/src/lib/server/prompt-optimization-service.ts)<br>[store](web/src/lib/auth/store.ts)<br>[create-agent-prompt](web/src/lib/create-agent-prompt.ts) | PostgreSQL、生成任务、模型上游 | Agent / lyrics-writing：提交/执行 |
 | POST | `/api/agent/prompt-optimization` | 混合 | [route.ts](web/src/app/api/agent/prompt-optimization/route.ts) | [prompt-optimization-service](web/src/lib/server/prompt-optimization-service.ts)<br>[store](web/src/lib/auth/store.ts)<br>[create-agent-prompt](web/src/lib/create-agent-prompt.ts) | PostgreSQL、生成任务、模型上游 | Agent / 提示词优化：提交/执行 |
 | POST | `/api/agent/review` | 用户 | [route.ts](web/src/app/api/agent/review/route.ts) | [creative-review-service](web/src/lib/server/creative-review-service.ts)<br>[store](web/src/lib/auth/store.ts)<br>[creative-agent-contract](web/src/lib/creative-agent-contract.ts) | PostgreSQL、生成任务、模型上游 | Agent / 审核：提交/执行 |
-| GET, POST | `/api/agent/runs` | 混合 | [route.ts](web/src/app/api/agent/runs/route.ts) | [agent-run-store](web/src/lib/server/agent-run-store.ts)<br>[creative-runtime-store](web/src/lib/server/creative-runtime-store.ts)<br>[generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts) | PostgreSQL、生成任务、模型上游 | Agent / 运行：查询、提交/执行 |
+| GET, POST | `/api/agent/runs` | 混合 | [route.ts](web/src/app/api/agent/runs/route.ts) | [agent-run-store](web/src/lib/server/agent-run-store.ts)<br>[creative-runtime-store](web/src/lib/server/creative-runtime-store.ts)<br>[generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts) | PostgreSQL、生成任务、模型上游 | 查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限 |
 | GET | `/api/agent/runs/[id]` | 混合 | [route.ts](web/src/app/api/agent/runs/[id]/route.ts) | [agent-run-store](web/src/lib/server/agent-run-store.ts)<br>[agent-run-public](web/src/lib/server/agent-run-public.ts) | PostgreSQL、生成任务、模型上游 | Agent / 运行 / 单项：查询 |
 | POST | `/api/agent/runs/[id]/[action]` | 混合 | [route.ts](web/src/app/api/agent/runs/[id]/[action]/route.ts) | [agent-run-store](web/src/lib/server/agent-run-store.ts)<br>[generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts)<br>[generation-task-store](web/src/lib/server/generation-task-store.ts) | PostgreSQL、生成任务、模型上游 | Agent / 运行 / 单项 / 指定动作：提交/执行 |
 | GET | `/api/agent/runs/[id]/events` | 用户 | [route.ts](web/src/app/api/agent/runs/[id]/events/route.ts) | [agent-run-store](web/src/lib/server/agent-run-store.ts)<br>[creative-runtime-store](web/src/lib/server/creative-runtime-store.ts)<br>[agent-run-public](web/src/lib/server/agent-run-public.ts) | PostgreSQL、生成任务、模型上游 | Agent / 运行 / 单项 / 事件：查询 |
@@ -224,7 +224,7 @@
 | POST | `/api/auth/password/reset` | 公开 | [route.ts](web/src/app/api/auth/password/reset/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 密码 / 重置：提交/执行 |
 | PATCH | `/api/auth/profile` | 用户 | [route.ts](web/src/app/api/auth/profile/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 个人资料：更新 |
 | POST | `/api/auth/register` | 公开 | [route.ts](web/src/app/api/auth/register/route.ts) | [referral-service](web/src/lib/server/referral-service.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 注册：提交/执行 |
-| GET | `/api/auth/session` | 公开 | [route.ts](web/src/app/api/auth/session/route.ts) | [install-status](web/src/lib/server/install-status.ts)<br>[store](web/src/lib/auth/store.ts)<br>[canvas-ui-features](web/src/lib/canvas-ui-features.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 会话与公开配置：查询 |
+| GET | `/api/auth/session` | 公开 | [route.ts](web/src/app/api/auth/session/route.ts) | [install-status](web/src/lib/server/install-status.ts)<br>[oac-entry](web/src/lib/server/oac-entry.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 会话与公开配置：查询 |
 
 ### `billing`（11）
 
@@ -242,7 +242,7 @@
 | POST | `/api/billing/quotes` | 用户 | [route.ts](web/src/app/api/billing/quotes/route.ts) | [billing-commerce-service](web/src/lib/server/billing-commerce-service.ts) | PostgreSQL、积分/商业事务 | 计费 / 报价：提交/执行 |
 | POST | `/api/billing/webhooks/[provider]` | Webhook | [route.ts](web/src/app/api/billing/webhooks/[provider]/route.ts) | [billing-service](web/src/lib/server/billing-service.ts)<br>[payment-webhook-service](web/src/lib/server/payment-webhook-service.ts) | 外部回调、签名校验、PostgreSQL 幂等记录 | 计费 / 支付回调 / 指定支付渠道：提交/执行 |
 
-### `canvas`（5）
+### `canvas`（6）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -251,6 +251,7 @@
 | GET, PATCH | `/api/canvas/projects/[id]` | 用户 | [route.ts](web/src/app/api/canvas/projects/[id]/route.ts) | [canvas-project-service](web/src/lib/server/canvas-project-service.ts) | PostgreSQL、创作数据 | 画布 / 项目 / 单项：查询、更新 |
 | DELETE | `/api/canvas/projects/[id]/assistant-conversations` | 混合 | [route.ts](web/src/app/api/canvas/projects/[id]/assistant-conversations/route.ts) | [canvas-project-service](web/src/lib/server/canvas-project-service.ts) | PostgreSQL、创作数据 | 画布 / 项目 / 单项 / 助手对话：删除 |
 | POST | `/api/canvas/projects/[id]/recover-agent-results` | 用户 | [route.ts](web/src/app/api/canvas/projects/[id]/recover-agent-results/route.ts) | [canvas-agent-recovery-service](web/src/lib/server/canvas-agent-recovery-service.ts) | PostgreSQL、创作数据 | 画布 / 项目 / 单项 / recover-agent-results：提交/执行 |
+| DELETE, GET, POST, PUT | `/api/canvas/projects/[id]/video-jobs/[jobId]` | 混合 | [route.ts](web/src/app/api/canvas/projects/[id]/video-jobs/[jobId]/route.ts) | [canvas-project-service](web/src/lib/server/canvas-project-service.ts)<br>[canvas-video-job-service](web/src/lib/server/canvas-video-job-service.ts) | PostgreSQL、创作数据 | 画布 / 项目 / 单项 / video-jobs / [jobId]：查询、删除、提交/执行、替换 |
 
 ### `cdk`（1）
 
@@ -282,7 +283,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/api/creative/assets` | 用户 | [route.ts](web/src/app/api/creative/assets/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts)<br>[creative-upload](web/src/lib/creative-upload.ts) | PostgreSQL、创作数据 | 创作运行时 / 资产：提交/执行 |
 | GET | `/api/creative/assets/[id]` | 用户 | [route.ts](web/src/app/api/creative/assets/[id]/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts) | PostgreSQL、创作数据 | 创作运行时 / 资产 / 单项：查询 |
-| DELETE, GET, POST | `/api/creative/conversations` | 用户 | [route.ts](web/src/app/api/creative/conversations/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 创作运行时 / 创作对话：查询、删除、提交/执行 |
+| DELETE, GET, POST | `/api/creative/conversations` | 用户 | [route.ts](web/src/app/api/creative/conversations/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限 |
 | DELETE, GET, PATCH | `/api/creative/conversations/[id]` | 用户 | [route.ts](web/src/app/api/creative/conversations/[id]/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts) | PostgreSQL、创作数据 | 创作运行时 / 创作对话 / 单项：查询、更新、删除 |
 | GET | `/api/creative/conversations/[id]/assets` | 用户 | [route.ts](web/src/app/api/creative/conversations/[id]/assets/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts) | PostgreSQL、创作数据 | 创作运行时 / 创作对话 / 单项 / 资产：查询 |
 | GET | `/api/creative/conversations/[id]/messages` | 用户 | [route.ts](web/src/app/api/creative/conversations/[id]/messages/route.ts) | [creative-runtime-service](web/src/lib/server/creative-runtime-service.ts) | PostgreSQL、创作数据 | 创作运行时 / 创作对话 / 单项 / 消息：查询 |
@@ -426,7 +427,7 @@
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET, POST | `/api/library-assets` | 用户 | [route.ts](web/src/app/api/library-assets/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 素材库：查询、提交/执行 |
+| GET, POST | `/api/library-assets` | 用户 | [route.ts](web/src/app/api/library-assets/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 分页查询或保存本人素材；view=my-assets 在分页前仅纳入来自公共提示词库的文本收藏及媒体素材 |
 | DELETE, PATCH | `/api/library-assets/[id]` | 用户 | [route.ts](web/src/app/api/library-assets/[id]/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 素材库 / 单项：更新、删除 |
 
 ### `login-page-media`（1）
@@ -446,7 +447,7 @@
 | POST | `/api/maintenance/generation-tasks/heartbeat` | Worker | [route.ts](web/src/app/api/maintenance/generation-tasks/heartbeat/route.ts) | [generation-worker-heartbeat](web/src/lib/server/generation-worker-heartbeat.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | Worker Token、PostgreSQL、模型上游 | 后台维护 / 生成任务 / 心跳：提交/执行 |
 | POST | `/api/maintenance/generation-tasks/run` | Worker | [route.ts](web/src/app/api/maintenance/generation-tasks/run/route.ts) | [generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts)<br>[media-task-diagnostic-store](web/src/lib/server/media-task-diagnostic-store.ts)<br>[generation-task-needs-review-sweep](web/src/lib/server/generation-task-needs-review-sweep.ts) | Worker Token、PostgreSQL、模型上游 | 后台维护 / 生成任务 / 执行：提交/执行 |
 | POST | `/api/maintenance/referrals/settle` | 维护 | [route.ts](web/src/app/api/maintenance/referrals/settle/route.ts) | [referral-service](web/src/lib/server/referral-service.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | 维护 Token、PostgreSQL | 后台维护 / 邀请返利 / 结算：提交/执行 |
-| POST | `/api/maintenance/school-points-batches/run` | Worker | [route.ts](web/src/app/api/maintenance/school-points-batches/run/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | Worker Token、PostgreSQL、个人积分流水 | 执行已确认的学校积分批次，逐账号提交并恢复待处理明细 |
+| POST | `/api/maintenance/school-points-batches/run` | Worker | [route.ts](web/src/app/api/maintenance/school-points-batches/run/route.ts) | [school-points-batch-service](web/src/lib/server/school-points-batch-service.ts)<br>[install-status](web/src/lib/server/install-status.ts)<br>[maintenance-auth](web/src/lib/server/maintenance-auth.ts) | Worker Token、PostgreSQL、个人积分流水 | 执行已确认的学校积分批次，?wait=1 支持空闲等待入队通知，逐账号提交并恢复待处理明细 |
 
 ### `media-assets`（1）
 
@@ -485,11 +486,11 @@
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/.well-known/openid-configuration` | 公开 | [route.ts](web/src/app/api/oidc/configuration/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 发现文档：查询（由 `next.config.ts` 重写到 `/api/oidc/configuration`） |
-| GET | `/.well-known/jwks.json` | 公开 | [route.ts](web/src/app/api/oidc/jwks/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | OIDC / 公钥集合：查询（由 `next.config.ts` 重写到 `/api/oidc/jwks`） |
-| GET | `/api/oidc/authorize` | 用户 | [route.ts](web/src/app/api/oidc/authorize/route.ts) | [session](web/src/lib/auth/session.ts)<br>[login-navigation](web/src/lib/login-navigation.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts) | PostgreSQL、Session Cookie | OIDC / 授权端点：查询，未登录先回登录页 |
-| POST | `/api/oidc/token` | 公开 | [route.ts](web/src/app/api/oidc/token/route.ts) | [oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、客户端密钥 | OIDC / 令牌端点：提交/执行，校验 PKCE 后签发 id_token |
-| GET | `/api/oidc/userinfo` | 公开 | [route.ts](web/src/app/api/oidc/userinfo/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | Bearer 令牌 | OIDC / 用户信息：查询 |
+| GET | `/api/oidc/authorize` | 用户 | [route.ts](web/src/app/api/oidc/authorize/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[login-navigation](web/src/lib/login-navigation.ts) | PostgreSQL、Session Cookie | 签发授权码，未登录时跳转到站点公开登录地址 |
+| GET | `/api/oidc/configuration` | 公开 | [route.ts](web/src/app/api/oidc/configuration/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | 读取 OIDC 发现文档，公开路径为 `/.well-known/openid-configuration` |
+| GET | `/api/oidc/jwks` | 公开 | [route.ts](web/src/app/api/oidc/jwks/route.ts) | [oidc](web/src/lib/server/oidc.ts) | 环境变量 | 读取 OIDC 公钥集合，公开路径为 `/.well-known/jwks.json` |
+| POST | `/api/oidc/token` | 公开 | [route.ts](web/src/app/api/oidc/token/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[oidc-authorization-code-repository](web/src/lib/server/oidc-authorization-code-repository.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、客户端密钥 | 校验 PKCE 并用一次性授权码换取令牌 |
+| GET | `/api/oidc/userinfo` | 公开 | [route.ts](web/src/app/api/oidc/userinfo/route.ts) | [oidc](web/src/lib/server/oidc.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Bearer 令牌 | 用访问令牌读取用户信息 |
 
 ### `one-click-film`（45）
 
@@ -547,7 +548,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/points` | 用户 | [route.ts](web/src/app/api/points/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、积分/商业事务 | 积分：查询 |
 
-### `practice`（29）
+### `practice`（32）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -580,12 +581,15 @@
 | POST | `/api/practice/scripts/import` | 混合 | [route.ts](web/src/app/api/practice/scripts/import/route.ts) | [practice-access-service](web/src/lib/server/practice-access-service.ts)<br>[script-practice-service](web/src/lib/server/script-practice-service.ts) | PostgreSQL | practice / scripts / 导入：提交/执行 |
 | GET, POST | `/api/practice/sessions` | 混合 | [route.ts](web/src/app/api/practice/sessions/route.ts) | [practice-session-service](web/src/lib/server/practice-session-service.ts)<br>[generation-execution-policy](web/src/lib/server/generation-execution-policy.ts)<br>[practice-reference-authorization](web/src/lib/server/practice-reference-authorization.ts) | PostgreSQL | practice / sessions：查询、提交/执行 |
 | DELETE, GET, POST | `/api/practice/sessions/[id]` | 混合 | [route.ts](web/src/app/api/practice/sessions/[id]/route.ts) | [practice-session-service](web/src/lib/server/practice-session-service.ts)<br>[generation-execution-policy](web/src/lib/server/generation-execution-policy.ts)<br>[practice-reference-authorization](web/src/lib/server/practice-reference-authorization.ts) | PostgreSQL | practice / sessions / 单项：查询、删除、提交/执行 |
+| GET | `/api/practice/stats` | 混合 | [route.ts](web/src/app/api/practice/stats/route.ts) | [practice-stats-service](web/src/lib/server/practice-stats-service.ts) | PostgreSQL | practice / stats：查询 |
+| GET, POST, PUT | `/api/practice/storyboard` | 混合 | [route.ts](web/src/app/api/practice/storyboard/route.ts) | [practice-access-service](web/src/lib/server/practice-access-service.ts)<br>[practice-storyboard-service](web/src/lib/server/practice-storyboard-service.ts)<br>[practice-storyboard-store](web/src/lib/server/practice-storyboard-store.ts) | PostgreSQL | practice / storyboard：查询、提交/执行、替换 |
+| GET, POST | `/api/practice/video-reverse-prompt` | 混合 | [route.ts](web/src/app/api/practice/video-reverse-prompt/route.ts) | [generation-task-recovery-service](web/src/lib/server/generation-task-recovery-service.ts)<br>[practice-access-service](web/src/lib/server/practice-access-service.ts)<br>[practice-video-reverse-service](web/src/lib/server/practice-video-reverse-service.ts) | PostgreSQL | 查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查 |
 
 ### `prompts`（1）
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/api/prompts` | 公开 | [route.ts](web/src/app/api/prompts/route.ts) | [store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 提示词：查询 |
+| GET | `/api/prompts` | 公开 | [route.ts](web/src/app/api/prompts/route.ts) | [store](web/src/lib/prompts/store.ts) | PostgreSQL、公开内容/站点设置 | 分页、筛选或随机读取已上架公共提示词 |
 
 ### `public`（17）
 
@@ -593,13 +597,13 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/public/gallery` | 公开 | [route.ts](web/src/app/api/public/gallery/route.ts) | [work-governance-service](web/src/lib/server/work-governance-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品广场：查询 |
 | GET | `/api/public/gallery/ranking` | 公开 | [route.ts](web/src/app/api/public/gallery/ranking/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品广场 / 排行：查询 |
-| GET | `/api/public/prompt-images` | 公开 | [route.ts](web/src/app/api/public/prompt-images/route.ts) | [public-prompt-image](web/src/lib/server/public-prompt-image.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 公开访问 / 提示词图片：查询 |
+| GET | `/api/public/prompt-images` | 公开 | [route.ts](web/src/app/api/public/prompt-images/route.ts) | [public-prompt-image](web/src/lib/server/public-prompt-image.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 读取提示词封面缩略图；format=original 返回原图 |
 | GET | `/api/public/qwen-voice-previews/[file]` | 公开 | [route.ts](web/src/app/api/public/qwen-voice-previews/[file]/route.ts) | [object-storage-client](web/src/lib/server/object-storage-client.ts)<br>[object-storage-config](web/src/lib/server/object-storage-config.ts)<br>[qwen-voice-catalog](web/src/lib/qwen-voice-catalog.ts) | PostgreSQL、作品与社区数据 | 公开访问 / qwen-voice-previews / [file]：查询 |
 | GET | `/api/public/users/[userId]` | 公开 | [route.ts](web/src/app/api/public/users/[userId]/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户：查询 |
 | GET, HEAD | `/api/public/users/[userId]/avatar` | 公开 | [route.ts](web/src/app/api/public/users/[userId]/avatar/route.ts) | [object-storage-service](web/src/lib/server/object-storage-service.ts)<br>[reference-asset-store](web/src/lib/server/reference-asset-store.ts)<br>[data-dir](web/src/lib/server/data-dir.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 公开访问 / 用户 / 指定用户 / 头像：查询、读取元数据 |
 | POST | `/api/public/users/[userId]/block` | 用户 | [route.ts](web/src/app/api/public/users/[userId]/block/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户 / 屏蔽：提交/执行 |
 | POST | `/api/public/users/[userId]/follow` | 用户 | [route.ts](web/src/app/api/public/users/[userId]/follow/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户 / 关注：提交/执行 |
-| GET | `/api/public/works/[slug]` | 公开 | [route.ts](web/src/app/api/public/works/[slug]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品：查询 |
+| GET | `/api/public/works/[slug]` | 混合 | [route.ts](web/src/app/api/public/works/[slug]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts)<br>[creative-agent-access](web/src/lib/server/creative-agent-access.ts) | PostgreSQL、作品与社区数据 | 读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性 |
 | GET | `/api/public/works/[slug]/community` | 公开 | [route.ts](web/src/app/api/public/works/[slug]/community/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动：查询 |
 | POST | `/api/public/works/[slug]/community/follow` | 用户 | [route.ts](web/src/app/api/public/works/[slug]/community/follow/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动 / 关注：提交/执行 |
 | POST | `/api/public/works/[slug]/community/like` | 用户 | [route.ts](web/src/app/api/public/works/[slug]/community/like/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动 / 点赞：提交/执行 |

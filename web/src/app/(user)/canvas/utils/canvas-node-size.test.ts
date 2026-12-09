@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 
 import { CanvasNodeType, type CanvasNodeData } from "../types";
-import { fitNodeAspectRatio, resizeImageNodeToNaturalRatio } from "./canvas-node-size";
+import { fitNodeAspectRatio, resizeImageNodeToNaturalRatio, resizeProcessedVideoNode } from "./canvas-node-size";
 
 const imageNode: CanvasNodeData = {
     id: "image",
@@ -53,5 +53,21 @@ describe("Canvas image node sizing", () => {
             const resized = resizeImageNodeToNaturalRatio({ ...imageNode, metadata }, 2172, 724);
             expect(resized.width / resized.height).toBeCloseTo(3);
         }
+    });
+});
+
+describe("Canvas processed video node sizing", () => {
+    it.each([
+        [2508, 1440],
+        [144, 256],
+    ])("matches the %s × %s video inside the node border and keeps the center", (naturalWidth, naturalHeight) => {
+        const node = { ...imageNode, type: CanvasNodeType.Video, metadata: { naturalWidth, naturalHeight } };
+        const resized = resizeProcessedVideoNode(node);
+
+        expect((resized.width - 4) / (resized.height - 4)).toBeCloseTo(naturalWidth / naturalHeight);
+        expect(Math.max(resized.width, resized.height)).toBeCloseTo(Math.max(node.width, node.height));
+        expect(resized.position.x + resized.width / 2).toBeCloseTo(node.position.x + node.width / 2);
+        expect(resized.position.y + resized.height / 2).toBeCloseTo(node.position.y + node.height / 2);
+        expect(resizeProcessedVideoNode(resized)).toBe(resized);
     });
 });

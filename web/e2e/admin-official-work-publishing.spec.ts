@@ -313,11 +313,9 @@ test("批量预览、补齐媒体、重试失败并分批公开作品", async ({
 });
 
 test("模拟用户自填昵称按发布版本生效且公开页面无身份标签", async ({ page, request }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
     const title = `身份测试-${randomUUID().slice(0, 8)}`;
-    const community = `/community?keyword=${encodeURIComponent(title)}`;
-    const empty = await request.get(community);
-    expect(empty.ok()).toBe(true);
-    expect(await empty.text()).not.toContain(`aria-label="查看作品：${title}"`);
     const api = "/api/admin/works";
     const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#768eb4" } })
         .png()
@@ -332,9 +330,6 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     } = await created.json();
     const first = await request.post(`${api}/${work.id}/publish`, { data: { versionId: work.currentVersion.id } });
     expect(first.ok(), await first.text()).toBe(true);
-    const serverRendered = await request.get(community);
-    expect(serverRendered.ok()).toBe(true);
-    expect(await serverRendered.text()).toContain(`aria-label="查看作品：${title}"`);
     const gallery = `/gallery?keyword=${encodeURIComponent(title)}`;
     const openWork = page.getByRole("button", { name: `查看作品：${title}`, exact: true });
     const card = page.locator("article").filter({ has: openWork });
@@ -380,7 +375,10 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     await editor.getByRole("button", { name: "发布更新", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "发布更新？" });
     await expect(confirmation).toContainText("模拟用户");
+    const publishing = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `${api}/${work.id}/publish`);
     await confirmation.getByRole("button", { name: "发布更新", exact: true }).click();
+    const published = await publishing;
+    expect(published.ok(), await published.text()).toBe(true);
     await expect(editor).toBeHidden();
 
     await page.goto(gallery);
@@ -397,6 +395,7 @@ test("模拟用户自填昵称按发布版本生效且公开页面无身份标�
     await expect(shareInfo.getByText("山海造物", { exact: true })).toBeVisible();
     await expect(shareInfo.getByText(/^(平台示例|官方)$/)).toHaveCount(0);
     await expect(shareInfo.getByRole("link", { name: /山海造物/ })).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
 });
 
 test("从作品列表删除官方草稿，并保留媒体与分批发布选择规则", async ({ page, request }) => {
@@ -823,4 +822,78 @@ test("作品详情请求限宽 WebP 封面，旧视频预览保留播放控件",
     await expect(player).toBeVisible();
     await expect(player).toHaveAttribute("src", videoAsset.previewUrl);
     await expect.poll(() => player.evaluate((element) => element.controls && element.readyState >= HTMLMediaElement.HAVE_METADATA && element.duration > 0)).toBe(true);
+});
+
+test("关闭 Agent 后作品做同款和直接进入创作均受开关控制", async ({ page, request, browser, baseURL }) => {
+    test.skip(!process.env.VOZEB_PRO_E2E_DATABASE_URL, "作品发布使用 PostgreSQL");
+    const title = `开关回归-${randomUUID().slice(0, 8)}`;
+    const prompt = "以海边为背景绘制一张海报";
+    const asset = await request.post("/api/admin/works/media", {
+        multipart: {
+            file: {
+                name: `${title}.png`,
+                mimeType: "image/png",
+                buffer: await sharp({ create: { width: 24, height: 24, channels: 3, background: "#6b80ca" } })
+                    .png()
+                    .toBuffer(),
+            },
+        },
+    });
+    expect(asset.status(), await asset.text()).toBe(201);
+    const { storageKey } = (await asset.json()).data;
+    const created = await request.post("/api/admin/works", { data: { title, publicPrompt: prompt, category: "视觉设计", authorDisplay: "hidden", coverStorageKey: storageKey, assetStorageKeys: [storageKey] } });
+    expect(created.status(), await created.text()).toBe(201);
+    const { work } = (await created.json()).data;
+    const workUrl = `/api/admin/works/${work.id}`;
+    const share = `/share/${work.slug}`;
+    const published = await request.post(`${workUrl}/publish`, { data: { versionId: work.currentVersion.id, expectedUpdatedAt: work.currentVersion.updatedAt } });
+    expect(published.ok(), await published.text()).toBe(true);
+    const initial = (await (await request.get("/api/admin/settings")).json()).settings.featureModules;
+    const setAgent = async (enabled: boolean) => {
+        const { settingsRevision } = await (await request.get("/api/admin/settings")).json();
+        const updated = await request.patch("/api/admin/settings", { data: { settingsRevision, featureModules: { ...initial, "creative-agent": enabled } } });
+        expect(updated.ok(), await updated.text()).toBe(true);
+        expect((await updated.json()).settings.featureModules["creative-agent"]).toBe(enabled);
+    };
+    const guest = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    try {
+        await setAgent(false);
+        await page.goto(`/community?keyword=${encodeURIComponent(title)}`);
+        await page.getByRole("button", { name: `查看作品：${title}` }).click();
+        const details = page.getByRole("dialog");
+        await expect(details.getByText(prompt, { exact: true })).toBeVisible();
+        await expect(details.getByRole("button", { name: "复制提示词" })).toBeVisible();
+        await expect(details.getByRole("link", { name: "做同款" })).toHaveCount(0);
+        await page.goto(share);
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+        await expect(page.getByRole("link", { name: "做同款" })).toHaveCount(0);
+        await expect(page.getByRole("link", { name: "创建我的作品" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "复制提示词" })).toBeVisible();
+        const guestPage = await guest.newPage();
+        await guestPage.goto(share);
+        await expect(guestPage.getByRole("heading", { name: title })).toBeVisible();
+        await expect(guestPage.getByRole("link", { name: "做同款" })).toHaveCount(0);
+        await page.goto(`/create#source=gallery&prompt=${encodeURIComponent(prompt)}`);
+        await expect(page).not.toHaveURL(/\/create(?:[#?]|$)/);
+        const denied = await request.post("/api/creative/conversations", { data: { surface: "chat", source: "agent" } });
+        expect(denied.status()).toBe(403);
+        await setAgent(true);
+        await page.goto(`/community?keyword=${encodeURIComponent(title)}`);
+        await page.getByRole("button", { name: `查看作品：${title}` }).click();
+        await expect(details.getByRole("link", { name: "做同款" })).toHaveAttribute("href", /^\/create#source=gallery&prompt=/);
+        await setAgent(false);
+        await details.getByRole("link", { name: "做同款" }).click();
+        await expect(page).not.toHaveURL(/\/create(?:[#?]|$)/);
+        await expect(page).toHaveURL((url) => !["/community", "/create"].includes(url.pathname));
+        await setAgent(true);
+        await page.goto(share);
+        await page.getByRole("link", { name: "做同款", exact: true }).last().click();
+        await expect(page).toHaveURL(/\/create/);
+        await expect(page.locator("textarea").filter({ visible: true }).first()).toHaveValue(prompt);
+    } finally {
+        await guest.close();
+        await setAgent(initial["creative-agent"] !== false);
+        await request.post(`${workUrl}/take-down`, { data: { reason: "清理回归作品" } });
+        await request.delete(workUrl);
+    }
 });

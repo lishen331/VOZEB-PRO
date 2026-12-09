@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     after: vi.fn(),
     getCurrentUser: vi.fn(),
     getAuthSettings: vi.fn(),
+    getFreshAuthSettings: vi.fn(),
     checkRateLimit: vi.fn(),
     countActiveStoredGenerationTasks: vi.fn(),
     withGenerationConcurrencyLimit: vi.fn(),
@@ -11,13 +12,16 @@ const mocks = vi.hoisted(() => ({
     createAgentRun: vi.fn(),
     getAgentRunByClientRequestId: vi.fn(),
     listAgentRuns: vi.fn(),
+    getUserNavigationMenuPermissions: vi.fn(),
     validateCreativeProjectIpReferencesForRun: vi.fn(),
     resolveSchoolComputeBillingContext: vi.fn(),
 }));
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: mocks.after }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock("@/lib/auth/store", () => ({ getAuthSettings: mocks.getAuthSettings }));
+vi.mock("@/lib/server/school-access-service", async (load) => ({ ...(await load<typeof import("@/lib/server/school-access-service")>()), getSchoolContextForUser: vi.fn(async () => null) }));
+vi.mock("@/lib/server/user-navigation-permissions", () => ({ getUserNavigationMenuPermissions: mocks.getUserNavigationMenuPermissions }));
+vi.mock("@/lib/auth/store", () => ({ getAuthSettings: mocks.getAuthSettings, getFreshAuthSettings: mocks.getFreshAuthSettings }));
 vi.mock("@/lib/server/security", () => ({ checkRateLimit: mocks.checkRateLimit }));
 vi.mock("@/lib/server/generation-task-store", () => ({ withGenerationConcurrencyLimit: mocks.withGenerationConcurrencyLimit }));
 vi.mock("@/lib/server/generation-task-recovery-service", () => ({ runGenerationTaskRecoveryBatch: mocks.runGenerationTaskRecoveryBatch }));
@@ -34,6 +38,8 @@ describe("POST /api/agent/runs", () => {
         vi.clearAllMocks();
         mocks.getCurrentUser.mockResolvedValue({ id: "user" });
         mocks.getAuthSettings.mockResolvedValue({ generationConcurrency: { agent: 2 } });
+        mocks.getFreshAuthSettings.mockResolvedValue({ featureModules: { "creative-agent": true } });
+        mocks.getUserNavigationMenuPermissions.mockResolvedValue(["creative-agent"]);
         mocks.checkRateLimit.mockReturnValue({ allowed: true });
         mocks.countActiveStoredGenerationTasks.mockResolvedValue(0);
         mocks.withGenerationConcurrencyLimit.mockImplementation(async (_userId, _type, _staleMs, _limit, handler) => handler());
@@ -50,6 +56,20 @@ describe("POST /api/agent/runs", () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         const response = await POST(request(validInput()));
         expect(response.status).toBe(401);
+    });
+
+    it("blocks new chat runs when the standalone Agent switch is off", async () => {
+        mocks.getFreshAuthSettings.mockResolvedValueOnce({ featureModules: { "creative-agent": false } });
+        const response = await POST(request(validInput()));
+        expect(response.status).toBe(403);
+        expect(mocks.createAgentRun).not.toHaveBeenCalled();
+        expect(mocks.withGenerationConcurrencyLimit).not.toHaveBeenCalled();
+    });
+
+    it("blocks new chat runs for an account without the Agent menu permission", async () => {
+        mocks.getUserNavigationMenuPermissions.mockResolvedValueOnce([]);
+        expect((await POST(request(validInput()))).status).toBe(403);
+        expect(mocks.createAgentRun).not.toHaveBeenCalled();
     });
 
     it("enforces chat surface invariants before creating a run", async () => {

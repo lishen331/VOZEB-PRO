@@ -433,6 +433,39 @@ describe("practice canvas model pool", () => {
         expect(resolvePracticeGenerationCandidates(settings, "image", "gamaimage", { executionProfile: "production" })).toEqual([]);
     });
 
+    it("admits all four reference-guided models for local edit, but not unverified custom outpainting", () => {
+        const models = ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"];
+        const channels = models.map((model) => {
+            const channel = poolChannel({ id: model.toLowerCase(), models: [model] });
+            const minimax = model.startsWith("MiniMax");
+            return {
+                ...channel,
+                advancedConfig: {
+                    ...channel.advancedConfig,
+                    protocol: "custom",
+                    supportsReferenceImage: true,
+                    resultField: minimax ? "data[0].url" : "output.choices[0].message.content[0].image",
+                    createPath: minimax ? "/images/generations" : "/api/v1/services/aigc/multimodal-generation/generation",
+                    editPath: minimax ? "/v1/images/edits" : "",
+                    ...(minimax ? { editRequestTemplate: '{"images":"{{image_objects}}"}' } : { requestTemplate: '{"input":{"messages":[{"role":"user","content":"{{image_content}}"}]}}' }),
+                },
+            } as typeof channel;
+        });
+        const unrelated = { ...channels[0], id: "unrelated", advancedConfig: { ...channels[0].advancedConfig!, editRequestTemplate: '{"image":"{{image}}"}' } };
+        const settings = { logicalModels: practicePoolLogicalModels([...channels, unrelated]), systemChannels: [...channels, unrelated] };
+        const candidates = (practiceImageTool: "local-edit" | "ai-outpainting", scope = settings) => resolvePracticeGenerationCandidates(scope, "image", "gamaimage", { executionProfile: "open-source-practice", practiceImageTool });
+        expect(
+            candidates("local-edit")
+                .map((item) => item.upstreamModel)
+                .sort(),
+        ).toEqual([...models].sort());
+        expect(candidates("local-edit").map((item) => item.channelId)).not.toContain("unrelated");
+        expect(candidates("ai-outpainting")).toEqual([]);
+        const disabled = candidates("local-edit")[0].logicalModelId;
+        const configured = { ...settings, practiceModelPool: { pools: { image: { [disabled]: false } } } };
+        expect(candidates("local-edit", configured).map((item) => item.logicalModelId)).not.toContain(disabled);
+    });
+
     it("filters standalone practice pool candidates by operation and never borrows a workflow channel", () => {
         const channel = (id: string, protocol: string, supportsReferenceImage: boolean, createPath = "/images/generations", editPath = "") => {
             const value = poolChannel({ id, models: [id] });
@@ -483,6 +516,7 @@ describe("practice canvas model pool", () => {
         const settings = { logicalModels, systemChannels: channels, practiceModelPool: { pools: { vision: { "disabled-vision": false } } } };
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "gamatext", context).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
+        expect(resolvePracticeCanvasPoolCandidates(settings, "text", "", true).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
         expect(resolvePracticeGenerationCandidates({ ...settings, systemChannels: channels.slice(1) }, "text", "gamatext", context)).toEqual([]);
     });
 
@@ -590,6 +624,34 @@ describe("practice canvas model pool", () => {
         expect(channelModelBoundForPractice(settings.logicalModels, "openai", "Models/Agnes-Video-2.5")).toBe(true);
         expect(channelModelBoundForPractice(settings.logicalModels, "openai", "agnes-video-v2.0")).toBe(false);
     });
+
+    it("uses saved per-model reference-image capabilities for all MiniMax practice pool candidates", () => {
+        const models = ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"];
+        const channel = poolChannel({ id: "minimax-video", capability: "video", models });
+        const settings = {
+            systemChannels: [channel],
+            logicalModels: models.map((model) => ({
+                id: model,
+                name: model,
+                capability: "video" as const,
+                enabled: true,
+                bindings: [
+                    {
+                        id: `minimax-video:${model}`,
+                        channelId: "minimax-video",
+                        upstreamModel: model,
+                        enabled: true,
+                        priority: 1,
+                        capabilityProfile: { supportsReferenceImage: true },
+                    },
+                ],
+            })),
+        } as never as Parameters<typeof resolvePracticeCanvasPoolCandidates>[0];
+
+        for (const model of models) {
+            expect(resolvePracticeCanvasPoolCandidates(settings, "video", model)).toMatchObject([{ upstreamModel: model, capabilityProfile: { supportsReferenceImage: true } }]);
+        }
+    });
 });
 
 /** 练习池夹具：给每个渠道的每个模型配一个启用的逻辑模型和绑定，否则新规则会把候选全部排除。 */
@@ -651,22 +713,19 @@ describe("standalone practice image tools", () => {
         expect(resolvePracticeCanvasPoolCandidates(excluded, "text", "", true).map((item) => item.channelId)).toEqual(["plain"]);
     });
 
-    it("uses vision pool bindings without touching production traffic", () => {
+    it("uses the practice vision pool without touching production traffic", () => {
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "gamatext", context).map((item) => item.channelId)).toEqual(["vision-practice"]);
         expect(resolvePracticeGenerationCandidates(settings, "text", "vision-model", context)).toEqual([]);
         expect(resolvePracticeGenerationCandidates(settings, "text", "practice-vision", undefined).map((item) => item.channelId)).toEqual(["vision-production"]);
     });
 
-    it("keeps local edit on the native mask pool and reference-only edits on the reference pool", () => {
+    it("honors the practice pool selection and does not use a reference-only binding for masked edits", () => {
         const context = { executionProfile: "open-source-practice", practiceImageTool: "local-edit" } as const;
-        expect(
-            resolvePracticeGenerationCandidates(settings, "image", "gamaimage", context)
-                .map((item) => item.channelId)
-                .sort(),
-        ).toEqual(["mask-practice", "overflow-practice"]);
-        expect(resolvePracticeGenerationCandidates(settings, "image", "other-edit", context)).toEqual([]);
-        const customOnly = { ...settings, systemChannels: settings.systemChannels.filter((item) => item.id !== "mask-practice" && item.id !== "overflow-practice") };
+        const scoped = { ...settings, practiceModelPool: { pools: { image: { "other-image": false } } } };
+        expect(resolvePracticeGenerationCandidates(scoped, "image", "gamaimage", context).map((item) => item.channelId)).toEqual(["mask-practice"]);
+        expect(resolvePracticeGenerationCandidates(scoped, "image", "other-edit", context)).toEqual([]);
+        const customOnly = { ...scoped, systemChannels: scoped.systemChannels.filter((item) => item.id !== "mask-practice") };
         expect(resolvePracticeGenerationCandidates(customOnly, "image", "gamaimage", context)).toEqual([]);
         expect(resolvePracticeGenerationCandidates(customOnly, "image", "gamaimage", { ...context, practiceImageTool: "expression-reference" }).map((item) => item.channelId)).toEqual(["reference-only"]);
     });

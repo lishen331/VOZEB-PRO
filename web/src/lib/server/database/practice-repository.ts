@@ -2,11 +2,61 @@ import type { QueryExecutor } from "./postgres";
 import type { PracticeTenantScope } from "@/lib/server/practice-tenant-scope";
 import type { PageInput, PageResult, PracticeCopyRequestInput, PracticeCopyRequestRecord, PracticeSessionCreateInput, PracticeSessionRecord, PracticeSessionStatus, PullFilmVersionRecord } from "./repository-types";
 import { isoValue, jsonParam, jsonValue, normalizePage, normalizePageSize, optionalIso, optionalString, stringValue } from "./repository-utils";
+import { practiceImageToolSql } from "./practice-stats-sql";
 
 export type PracticeSessionListInput = PageInput & { projectId?: string; projectKind?: "canvas" | "drama"; module?: PracticeSessionRecord["module"]; multiAngle?: boolean };
 
 export class PracticeRepository {
     constructor(private readonly db: QueryExecutor) {}
+
+    async countPracticeTotal({ ownerUserId, schoolId }: PracticeTenantScope) {
+        const result = await this.db.query<{ total: string }>(
+            `WITH practice_rows AS (
+                SELECT status, task_refs#>>'{0,taskId}' AS task_id, CASE WHEN module = 'storyboard-image' THEN NULLIF(input_json#>>'{multiAngle,batchId}', '') END AS batch_id
+                FROM practice_sessions WHERE user_id = $1 AND school_id = $2
+            ), image_completions AS (
+                SELECT task_id AS id FROM generation_logs
+                WHERE user_id = $1 AND school_id = $2 AND kind = 'image' AND status = 'success'
+                  AND practice_image_tool IN ('local-edit', 'expression-reference', 'ai-outpainting') AND task_id IS NOT NULL
+                UNION
+                SELECT task.id FROM generation_tasks task
+                WHERE task.user_id = $1 AND task.school_id = $2 AND task.task_type = 'image' AND task.status = 'success'
+                  AND task.execution_profile = 'open-source-practice' AND (${practiceImageToolSql}) IS NOT NULL
+            ), reverse_completions AS (
+                SELECT id FROM practice_reverse_prompt_history
+                WHERE user_id = $1 AND school_id = $2 AND NULLIF(btrim(analysis_text), '') IS NOT NULL
+                UNION
+                SELECT id FROM generation_tasks
+                WHERE user_id = $1 AND school_id = $2 AND task_type = 'text' AND status = 'success'
+                  AND execution_profile = 'open-source-practice' AND payload->>'practiceImageTool' = 'reverse-prompt'
+                  AND jsonb_typeof(payload#>'{result,content}') = 'string' AND NULLIF(btrim(payload#>>'{result,content}'), '') IS NOT NULL
+            )
+            SELECT (
+                (SELECT count(*) FROM practice_rows WHERE batch_id IS NULL)
+                + (SELECT count(DISTINCT batch_id) FROM practice_rows WHERE batch_id IS NOT NULL AND (
+                    status = 'success' OR EXISTS (
+                        SELECT 1 FROM generation_tasks task
+                        WHERE task.id = practice_rows.task_id AND task.user_id = $1 AND task.school_id = $2
+                          AND task.task_type = 'image' AND task.status = 'success'
+                    ) OR EXISTS (
+                        SELECT 1 FROM generation_logs log
+                        WHERE log.id = 'image-task:' || practice_rows.task_id AND log.task_id = practice_rows.task_id
+                          AND log.user_id = $1 AND log.source = 'practice' AND log.kind = 'image' AND log.status = 'success'
+                    )
+                ))
+                + (SELECT count(*) FROM image_completions)
+                + (SELECT count(*) FROM reverse_completions)
+                + (SELECT count(DISTINCT task_id) FROM generation_logs
+                   WHERE user_id = $1 AND school_id = $2 AND kind = 'text' AND status = 'success' AND practice_image_tool = 'video-reverse-prompt')
+                + (SELECT count(*) FROM practice_storyboard_drafts
+                   WHERE user_id = $1 AND school_id = $2 AND jsonb_path_exists(draft, '$.results[*] ? (@.url.type() == "string" && @.url != "")'))
+                + (SELECT count(DISTINCT asset_json#>>'{metadata,directorDeskPractice,batchId}') FROM library_assets
+                   WHERE user_id = $1 AND kind = 'image' AND asset_json#>>'{metadata,directorDeskPractice,schoolId}' = $2)
+            ) AS total`,
+            [ownerUserId, schoolId],
+        );
+        return Number(result.rows[0]?.total ?? 0);
+    }
 
     async createPracticeSession(input: PracticeSessionCreateInput) {
         const result = await this.db.query(

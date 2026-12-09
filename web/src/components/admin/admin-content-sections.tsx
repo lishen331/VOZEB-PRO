@@ -221,12 +221,7 @@ export function AdminPromptsSection({ controller }: { controller: AdminDashboard
                             <h3 className="text-base font-semibold text-[var(--gm-text)]">提示词列表</h3>
                             <p className="mt-1 text-xs text-[var(--gm-text-3)]">已上架的提示词会展示在用户端提示词库。</p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                            <span className="rounded-md bg-[var(--gm-wash-strong)] px-2.5 py-1 text-xs font-medium text-[var(--gm-text-2)]">{promptListTotal ? `${promptListStart}-${promptListEnd} / ${promptListTotal} 条` : "0 条"}</span>
-                            <Button size="small" icon={<Plus className="size-3.5" />} onClick={openPromptModal}>
-                                添加
-                            </Button>
-                        </div>
+                        <span className="shrink-0 rounded-md bg-[var(--gm-wash-strong)] px-2.5 py-1 text-xs font-medium text-[var(--gm-text-2)]">{promptListTotal ? `${promptListStart}-${promptListEnd} / ${promptListTotal} 条` : "0 条"}</span>
                     </div>
                     <div className="flex flex-col gap-3 border-t border-[var(--gm-border)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                         <Input

@@ -136,7 +136,7 @@ test("表情参考通过服务端组装提示词并提交练习专用模型", as
         ...source!,
         id,
         name: "E2E 练习工具专用",
-        apiKey: "e2e-standalone-expression-fixture",
+        apiKey: "e2e-standalone-tools-fixture",
         enabled: false,
         practiceEnabled: true,
         purpose: "open-source-practice",
@@ -148,7 +148,7 @@ test("表情参考通过服务端组装提示词并提交练习专用模型", as
             settingsRevision: before.settingsRevision,
             systemChannels: [...before.settings.systemChannels.map((existing) => (existing.advancedConfig?.protocol === "runninghub" ? existing : { ...existing, practiceEnabled: false })), channel],
             logicalModels: [...before.settings.logicalModels, { id: edit, name: edit, capability: "image", enabled: true, bindings: [{ id: `${id}-image`, channelId: id, upstreamModel: imageUpstream, enabled: true, priority: 1 }] }],
-            practiceDefaultModels: { textModel: "", visionModel: "", imageModel: "", videoModel: "", audioModel: "" },
+            practiceDefaultModels: { ...before.settings.practiceDefaultModels, imageModel: "" },
         },
     });
     expect(settingsPatch.ok(), await settingsPatch.text()).toBe(true);
@@ -175,7 +175,7 @@ test("表情参考通过服务端组装提示词并提交练习专用模型", as
             const result = await pollTask(context.request, `/api/${task.type}-tasks/${task.id}`);
             expect(result.status, JSON.stringify(result)).toBe("success");
             const fixture = await protocolFixtureState(admin);
-            const requests = fixture.requests.filter((item: { authorization: string }) => item.authorization === "Bearer e2e-standalone-expression-fixture");
+            const requests = fixture.requests.filter((item: { authorization: string }) => item.authorization === "Bearer e2e-standalone-tools-fixture");
             expect(requests.filter((item: { path: string; contentType: string }) => item.path.endsWith("/images/edits") && item.contentType.startsWith("multipart/form-data"))).toHaveLength(1);
         } finally {
             await context.close();

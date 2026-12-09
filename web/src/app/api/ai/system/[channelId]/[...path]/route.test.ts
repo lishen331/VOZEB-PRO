@@ -1505,5 +1505,53 @@ it("routes WCAPIS Seedance literally and bills using metadata resolution without
     expect(result.status).toBe(200);
     expect(fetchMock.mock.calls[0][0]).toBe("https://wcapis.fixture.invalid/v1/videos");
     expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0][1]?.body as ArrayBuffer))).toEqual(payload);
-    expect(mocks.consumeUserPoints).toHaveBeenCalledWith("user-one", model, 15, "video", expect.any(String), expect.any(String));
+    expect(mocks.chargeGeneration).toHaveBeenLastCalledWith(expect.objectContaining({ userId: "user-one", model, amount: 15, usageKind: "video", fixedCost: 1266 }));
+});
+
+it.each([
+    ["gpt-image-2", "images/generations", { n: 2, quality: "medium", size: "2160x3840" }, 158],
+    ["cdance2.0-0807", "video/generations", { resolution: "720p", duration: 5 }, 425],
+    ["doubao-seedance-2-0-260128", "contents/generations/tasks", { resolution: "480p", duration: 5 }, 195],
+])("applies the production tariff for %s by logical model, not the upstream alias", async (model, path, parameters, fixedCost) => {
+    vi.restoreAllMocks();
+    mocks.chargeGeneration.mockClear();
+    mocks.safeUrl.mockResolvedValue(true);
+    const upstream = "provider-alias";
+    mocks.getAuthSettings.mockResolvedValue({
+        generationPointMultipliers: { videoQuality: { "480": 1, "720": 2 }, videoSeconds: { "5": 5 }, imageQuality: { medium: 1 }, imageResolution: { "4k": 1 } },
+        logicalModels: [logicalModel(model, path.startsWith("images") ? "image" : "video", upstream)],
+        systemChannels: [{ id: "channel-one", enabled: true, baseUrl: "https://provider.fixture.invalid", apiKey: "fixture-key", apiFormat: "openai", models: [upstream] }],
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ id: "task-one" }));
+    const steps = ["v1", ...path.split("/")];
+    const result = await POST(
+        new Request(`http://localhost/api/ai/system/channel-one/${steps.join("/")}`, { method: "POST", headers: { "content-type": "application/json", ...systemModelHeaders(model, upstream) }, body: JSON.stringify({ model: upstream, ...parameters }) }),
+        { params: Promise.resolve({ channelId: "channel-one", path: steps }) },
+    );
+    expect(result.status).toBe(200);
+    expect(mocks.chargeGeneration).toHaveBeenCalledOnce();
+    expect(mocks.chargeGeneration).toHaveBeenCalledWith(expect.objectContaining({ model, fixedCost }));
+});
+
+it("does not charge or submit a Mini video at an unpriced 1080P", async () => {
+    vi.restoreAllMocks();
+    mocks.chargeGeneration.mockClear();
+    mocks.safeUrl.mockResolvedValue(true);
+    const model = "cdance2.0-mini-0807";
+    mocks.getAuthSettings.mockResolvedValue({
+        logicalModels: [logicalModel(model, "video", model)],
+        systemChannels: [{ id: "channel-one", enabled: true, baseUrl: "https://provider.fixture.invalid", apiKey: "fixture-key", apiFormat: "openai", models: [model] }],
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const result = await POST(
+        new Request("http://localhost/api/ai/system/channel-one/v1/videos", {
+            method: "POST",
+            headers: { "content-type": "application/json", ...systemModelHeaders(model, model) },
+            body: JSON.stringify({ model, resolution: "1080p", seconds: 5 }),
+        }),
+        { params: Promise.resolve({ channelId: "channel-one", path: ["v1", "videos"] }) },
+    );
+    expect(result.status).toBe(422);
+    expect(mocks.chargeGeneration).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 });

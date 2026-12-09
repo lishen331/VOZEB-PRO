@@ -29,6 +29,10 @@ describe("generation execution policy", () => {
     it("marks all client workflow selectors as untrusted context", () => {
         expect(hasUntrustedWorkflowContext({ context: { workflowKey: "wf", workflowVersion: 1, businessCode: "script", taskOrigin: "user" } })).toBe(true);
         expect(hasUntrustedWorkflowContext({ context: { surface: "canvas", projectId: "canvas-1" } })).toBe(false);
+        const expressionContext = { practiceImageTool: "expression-reference" };
+        expect(hasUntrustedWorkflowContext({ context: expressionContext })).toBe(true);
+        expect(sanitizeGenerationContext(expressionContext, false)).not.toHaveProperty("practiceImageTool");
+        expect(sanitizeGenerationContext(expressionContext, true)).toHaveProperty("practiceImageTool", "expression-reference");
     });
 
     it("strips standalone practice tool selectors from untrusted task requests", () => {

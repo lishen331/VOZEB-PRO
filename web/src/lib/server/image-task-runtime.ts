@@ -29,6 +29,7 @@ import { maintenanceWorkerContext } from "@/lib/server/maintenance-auth";
 import { refundGenerationCharge } from "@/lib/server/generation-charge-service";
 import { resolveModelRequestTimeoutMs } from "@/lib/server/model-request-policy";
 import { buildImageTaskPrompt } from "@/lib/image-reference-prompt";
+import { resolveStoryboardReferenceUrl } from "@/lib/server/practice-storyboard-reference";
 
 export type ImageUpstreamStep =
     | { state: "pending"; upstream: NonNullable<ImageTask["upstream"]>; status: string }
@@ -111,11 +112,18 @@ export async function createImageTaskUpstreamStep(task: ImageTask, origin: strin
         throw error;
     }
     try {
+        const submission =
+            candidate.practiceImageTool === "storyboard"
+                ? {
+                      ...candidate,
+                      references: await Promise.all(candidate.references.map(async (reference) => ({ ...reference, url: await resolveStoryboardReferenceUrl(reference.url || "", candidate.userId) }))),
+                  }
+                : candidate;
         const result = usesDeclarativeImageProtocol(config.advancedConfig?.protocol)
-            ? await runCustomImageTask(candidate, origin, publicOrigin, authContext, true)
+            ? await runCustomImageTask(submission, origin, publicOrigin, authContext, true)
             : config.apiFormat === "gemini"
-              ? await runGeminiImageTask(candidate, origin, authContext)
-              : await runOpenAiImageTask(candidate, origin, publicOrigin, authContext, true);
+              ? await runGeminiImageTask(submission, origin, authContext)
+              : await runOpenAiImageTask(submission, origin, publicOrigin, authContext, true);
         return await handleImageProviderResult(candidate, result, origin, authContext);
     } catch (error) {
         if (error instanceof ImageUpstreamTerminalError) return { state: "failed", error: error.message || "图片生成失败", status: "failed", retryReason: "upstream_failed" };
@@ -171,7 +179,8 @@ export async function prepareImageTaskAutomaticRetry(task: ImageTask, error: str
         billingReceiptId: current.billing?.billingReceiptId,
     });
     await refundImageCandidate(current);
-    const nextConfig = current.candidateConfigs?.[0] || current.config;
+    const preserveSelectedModel = current.executionProfile === "open-source-practice" && (current.practiceImageTool === "local-edit" || current.practiceImageTool === "ai-outpainting");
+    const nextConfig = preserveSelectedModel ? current.config : current.candidateConfigs?.[0] || current.config;
     return updateImageTask(current.id, {
         config: nextConfig,
         candidateConfigs: [],

@@ -16,9 +16,18 @@ describe("practice home contract", () => {
         expect(PRACTICE_SINGLE_ENTRY.title).toBe("单项练习");
         expect(PRACTICE_SINGLE_ENTRY.description).toContain("角色");
     });
-    it("lists the local tools next to the single-item entry, 3D desk first", () => {
-        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.id)).toEqual(["director-desk", "multi-angle", "reverse-prompt", "local-edit", "expression-reference", "ai-outpainting"]);
-        expect(PRACTICE_TOOL_ENTRIES.slice(2).map((tool) => tool.path)).toEqual(["/practice/reverse-prompt", "/practice/local-edit", "/practice/expression-reference", "/practice/ai-outpainting"]);
+    it("lists the tools below the single-item entry in display order", () => {
+        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.id)).toEqual(["storyboard", "reverse-prompt", "director-desk", "multi-angle", "expression-reference", "local-edit", "ai-outpainting", "video-reverse-prompt"]);
+        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.path)).toEqual([
+            "/practice/storyboard",
+            "/practice/reverse-prompt",
+            "/practice/director-desk",
+            "/practice/multi-angle",
+            "/practice/expression-reference",
+            "/practice/local-edit",
+            "/practice/ai-outpainting",
+            "/practice/video-reverse-prompt",
+        ]);
         const multiAngle = PRACTICE_TOOL_ENTRIES.find((tool) => tool.id === "multi-angle");
         expect(multiAngle?.path).toBe("/practice/multi-angle");
         expect(multiAngle?.title).toBe("多角度练习");

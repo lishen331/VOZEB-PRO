@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +46,38 @@ describe("declarative image request size", () => {
         expect(url).toBe("http://fixture/api/ai/system/agnes/images/generations");
         expect(new Headers(init.headers).get("content-type")).toContain("application/json");
         expect(JSON.parse(String(init.body))).toEqual({ model: task.config.model, prompt: task.prompt, size: "2K", ratio: "16:9", image: task.references.map((reference) => reference.dataUrl) });
+    });
+    it("forwards explicit GPT Image 2 quality to the production unified gateway when its template lacks quality", async () => {
+        mocks.fetchInternalApi.mockResolvedValueOnce(Response.json({ data: { taskId: "blue-task", status: "RUNNING" } }));
+        const task = {
+            id: "blue-image",
+            userId: "fixture-user",
+            kind: "generation",
+            source: "canvas",
+            prompt: "fixture",
+            references: [],
+            config: {
+                baseUrl: "/api/ai/system/blue-cloud",
+                apiKey: "system",
+                apiFormat: "openai",
+                model: "gpt-image-2",
+                quality: "high",
+                size: "1024x1536",
+                advancedConfig: {
+                    ...emptyAdvancedConfig(),
+                    protocol: "custom",
+                    createPath: "/aiservice/images/tasks/submit",
+                    queryPath: "/aiservice/images/tasks/detail",
+                    resultField: "data.urls",
+                    taskIdField: "data.taskId",
+                    statusField: "data.status",
+                    requestTemplate: '{"model":"{{model}}","prompt":"{{prompt}}","size":"{{size}}"}',
+                },
+            },
+        } as unknown as ImageTask;
+        await expect(runCustomImageTask(task, "http://fixture", "https://app.fixture", "", true)).resolves.toMatchObject({ pending: { id: "blue-task" } });
+        const init = mocks.fetchInternalApi.mock.calls[0]?.[1] as RequestInit;
+        expect(JSON.parse(String(init.body))).toMatchObject({ model: "gpt-image-2", size: "1024x1536", quality: "high" });
     });
     it("preserves the RunningHub task ID field through sanitization before submission", async () => {
         const advancedConfig = sanitizeAdvancedConfig({ ...emptyAdvancedConfig(), protocol: "runninghub", createPath: "/create", queryPath: "/query", taskIdField: "data.taskId", resultField: "data.results", statusField: "data.status" });
@@ -291,6 +324,81 @@ describe("declarative image request size", () => {
             input: { messages: [{ role: "user", content: [{ text: "a red apple" }] }] },
             parameters: expectedSize === undefined ? { n: 1 } : { n: 1, size: expectedSize },
         });
+    });
+
+    it.each(["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"])("submits %s original and black/white guide through the custom channel", async (model) => {
+        const requests: { path: string; body: string }[] = [];
+        const minimax = model.startsWith("MiniMax");
+        const resultUrl = "https://fixture.invalid/edited.png";
+        const server = createServer(async (request, response) => {
+            const chunks = [];
+            for await (const chunk of request) chunks.push(chunk);
+            requests.push({ path: request.url || "", body: Buffer.concat(chunks).toString("utf8") });
+            response.setHeader("Content-Type", "application/json");
+            response.end(JSON.stringify(minimax ? { data: [{ url: resultUrl }] } : { output: { choices: [{ message: { content: [{ image: resultUrl }] } }] } }));
+        });
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+        mocks.fetchInternalApi.mockImplementation((input: string | URL, init: RequestInit) => fetch(input, init));
+        try {
+            const bytes = (values: number[]) =>
+                sharp(Buffer.from(values), { raw: { width: 2, height: 1, channels: 4 } })
+                    .png()
+                    .toBuffer();
+            const source = `data:image/png;base64,${(await bytes([255, 0, 0, 255, 255, 0, 0, 255])).toString("base64")}`;
+            const mask = `data:image/png;base64,${(await bytes([255, 255, 255, 255, 0, 0, 0, 0])).toString("base64")}`;
+            const path = minimax ? "/v1/images/edits" : "/api/v1/services/aigc/multimodal-generation/generation";
+            const task = {
+                id: "local-edit-fixture",
+                userId: "fixture-user",
+                executionProfile: "open-source-practice",
+                practiceImageTool: "local-edit",
+                kind: "edit",
+                source: "practice",
+                prompt: "Make the select area green",
+                references: [{ dataUrl: source }],
+                mask: { dataUrl: mask },
+                config: {
+                    baseUrl: "/api/ai/system/fixture-channel",
+                    apiKey: "system",
+                    model,
+                    apiFormat: "openai",
+                    size: "auto",
+                    advancedConfig: {
+                        ...emptyAdvancedConfig(),
+                        protocol: "custom",
+                        createPath: minimax ? "/images/generations" : path,
+                        editPath: minimax ? path : "",
+                        supportsReferenceImage: true,
+                        resultField: minimax ? "data[0].url" : "output.choices[0].message.content[0].image",
+                        referenceRule: "base64",
+                        requestTemplate: '{"model":"{{model}}","input":{"messages":[{"role":"user","content":"{{image_content}}"}]},"parameters":{"size":"{{size_star}}"}}',
+                        editRequestTemplate: minimax ? '{"model":"{{model}}","prompt":"{{prompt}}","images":"{{image_objects}}","size":"{{size}}"}' : "",
+                    },
+                },
+            } as unknown as ImageTask;
+            await expect(runCustomImageTask(task, origin, "https://app.fixture", "", true)).resolves.toMatchObject({ remoteUrl: resultUrl });
+            expect(requests).toHaveLength(1);
+            expect(requests[0].path).toBe(`/api/ai/system/fixture-channel${path}`);
+            const body = JSON.parse(requests[0].body);
+            expect(body.model).toBe(model);
+            const content = minimax ? body.images : body.input.messages[0].content;
+            expect(content).toHaveLength(minimax ? 2 : 3);
+            const imageKey = minimax ? "image_url" : "image";
+            expect(content[0][imageKey]).toBe(source);
+            const guide = await sharp(Buffer.from(content[1][imageKey].split(",")[1], "base64"))
+                .ensureAlpha()
+                .raw()
+                .toBuffer();
+            expect([...guide]).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+            expect(minimax ? body.prompt : content[2].text).toContain("白色区域");
+            if (minimax) expect(body.size).toBe("auto");
+            else expect(body.parameters).not.toHaveProperty("size");
+        } finally {
+            server.close();
+            await once(server, "close");
+        }
     });
 
     it("keeps the generation template for generation tasks that configure an edit template", async () => {

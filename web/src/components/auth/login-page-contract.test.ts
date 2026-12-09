@@ -23,6 +23,8 @@ describe("unified education login page contract", () => {
         expect(form).toContain("auth-education-scrim");
         expect(form).toContain("auth-education-card");
         expect(form).toContain("auth-education-topbar");
+        expect(form).toContain("AIGC 智能影像 · 教学与创作平台");
+        expect(form).not.toContain("auth-education-platform");
         expect(css).toContain("background: #04070f");
         expect(css).toContain("backdrop-filter: blur(30px)");
         expect(css).toContain("border-radius: 28px");
@@ -57,10 +59,10 @@ describe("unified education login page contract", () => {
         expect(css).toContain("cursor: grab");
 
         // 特征条目不再是刻度框：形状游走动画 + 减少动效时关闭
-        expect(form).toContain("开源模型不限算力，练习不再限量");
+        expect(form).toContain("不限算力无限练");
         expect(css).toContain("@keyframes ae-blob-morph");
         expect(css).toContain("animation: ae-blob-morph");
-        expect(css).toContain("li:nth-child(5)::before");
+        expect(css).toContain("li:nth-child(3)::before");
         // 动画声明只能有一份基础定义，否则后面的会覆盖掉形状游走
         expect(css.match(/animation: ae-blob-morph/g)?.length).toBe(1);
     });

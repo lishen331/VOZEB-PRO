@@ -11,6 +11,7 @@ import { runGenerationTaskRecoveryBatch } from "@/lib/server/generation-task-rec
 import { scheduleGenerationTask } from "@/lib/server/generation-task-scheduler";
 import { getStoredGenerationTaskByRequest, linkStoredGenerationTask, withGenerationConcurrencyLimit } from "@/lib/server/generation-task-store";
 import { resolveInternalOrigin } from "@/lib/server/internal-origin";
+import { resolvePublicRequestOrigin } from "@/lib/server/public-request-origin";
 import { hasHealthyRuntimeCandidate } from "@/lib/server/channel-runtime-health";
 import { checkGenerationRateLimit, rateLimitHeaders } from "@/lib/server/security";
 import { validateGenerationContextIpReferences } from "@/lib/server/ip-library-reference-service";
@@ -116,7 +117,8 @@ export async function POST(request: Request) {
             nextPollAt: Date.now(),
             lastUpstreamStatus: practiceRequest ? "queued" : "created",
         });
-        after(() => runGenerationTaskRecoveryBatch({ origin, cookie, limit: 1, taskIds: [task.id] }));
+        const publicOrigin = resolvePublicRequestOrigin(request);
+        after(() => runGenerationTaskRecoveryBatch({ origin, publicOrigin, cookie, limit: 1, taskIds: [task.id] }));
         return NextResponse.json({ task: publicTask(task), ...(practiceRequest ? { queued: true } : {}) });
     };
     const response = practiceRequest ? await createTask() : await withGenerationConcurrencyLimit(currentUser.id, "text", 5 * 60 * 1000, settings.generationConcurrency.text, createTask);

@@ -222,7 +222,8 @@ export async function POST(request: Request) {
             if (error instanceof SchoolServiceError) return NextResponse.json({ error: error.message }, { status: error.status });
             throw error;
         }
-        const configs = sanitizeConfigs(resolvedBody.config, settings, executionProfile, trustedContext);
+        const references = Array.isArray(resolvedBody.references) ? resolvedBody.references.filter((item) => Boolean(item?.dataUrl || item?.url || item?.remoteUrl || item?.serverUrl)) : [];
+        const configs = sanitizeConfigs(resolvedBody.config, settings, executionProfile, trustedContext, references.length);
         const prompt = (resolvedBody.prompt || "").trim();
         const kind = resolvedBody.kind === "edit" ? "edit" : "generation";
         if (!prompt) return NextResponse.json({ error: "任务参数不完整" }, { status: 400 });
@@ -239,7 +240,6 @@ export async function POST(request: Request) {
             }
         }
 
-        const references = Array.isArray(resolvedBody.references) ? resolvedBody.references.filter((item) => Boolean(item?.dataUrl || item?.url || item?.remoteUrl || item?.serverUrl)) : [];
         const snapshot = trustedPractice && kind === "edit" && resolvedBody.source === "practice" && resolvedBody.title === OUTPAINTING_TITLE ? readOutpaintingSnapshot(resolvedBody.practiceOutpainting) : null;
         const originalUrl = snapshot && (resolvedBody.practiceOutpainting as { sourceUrl?: unknown }).sourceUrl;
         const practiceOutpainting =

@@ -1,12 +1,12 @@
 export type SchoolPointsBatchScope = "all" | "teacher" | "student" | "selected";
 
+export type SchoolPointsBatchOperation = "credit" | "debit" | "reset";
+
 export type SchoolPointsBatchInput = {
     scope: SchoolPointsBatchScope;
     membershipIds?: string[];
-    operation: "credit" | "debit";
-    amount: number;
     reason: string;
-};
+} & ({ operation: "credit" | "debit"; amount: number } | { operation: "reset" });
 
 export type SchoolPointsBatchSummary = {
     id: string;
@@ -15,7 +15,8 @@ export type SchoolPointsBatchSummary = {
     actorId: string;
     actorName: string;
     scope: SchoolPointsBatchScope;
-    amount: number;
+    operation: SchoolPointsBatchOperation;
+    amount: number | null;
     reason: string;
     createdAt: string;
     confirmedAt: string | null;
@@ -24,6 +25,7 @@ export type SchoolPointsBatchSummary = {
     excluded: number;
     plannedDelta: number;
     estimatedCount: number;
+    alreadyZeroCount: number;
     estimatedDelta: number;
     pending: number;
     successful: number;

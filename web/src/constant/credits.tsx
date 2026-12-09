@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
-import { imageTaskPointMultiplier } from "@/lib/image-generation-params";
+import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
+import { imageTaskPointMultiplier, imageResolutionBillingKey } from "@/lib/image-generation-params";
 import { Sparkles } from "lucide-react";
 
 export function CreditSymbol({ className, ...props }: ComponentProps<"span">) {
@@ -42,6 +43,7 @@ function modelCreditCost(modelCosts: Record<string, number> | ModelCreditCost[] 
 
 export function formatCreditAmount(value: number) {
     const numberValue = Number(value);
+    if (Number.isNaN(numberValue)) return "—";
     if (!Number.isFinite(numberValue)) return "0";
     return numberValue.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 }
@@ -49,6 +51,14 @@ export function formatCreditAmount(value: number) {
 export function requestCreditCost(options: { apiSource?: "system" | "custom"; modelPointCosts?: Record<string, number>; modelCosts?: ModelCreditCost[]; model: string; count?: string | number } & CreditCostOptions) {
     if (options.apiSource !== "system") return 0;
     const count = Math.max(1, Math.floor(Math.abs(Number(options.count)) || 1));
+    const kind = options.kind || (options.videoQuality !== undefined || options.videoSeconds !== undefined ? "video" : options.quality !== undefined ? "image" : undefined);
+    const exact =
+        kind === "image"
+            ? closedImagePoints(options.model, options.size?.trim().toLowerCase() === "auto" ? "auto" : imageResolutionBillingKey(options), options.quality, count)
+            : kind === "video"
+              ? closedVideoPoints(options.model, options.videoQuality, options.videoSeconds, options.generationPointMultipliers?.videoSeconds?.["-1"])
+              : undefined;
+    if (exact !== undefined) return exact === null ? Number.NaN : exact * (kind === "video" ? count : 1);
     const parameterMultiplier = generationParameterMultiplier(options);
     const cost = modelCreditCost(options.modelPointCosts || options.modelCosts, options.model) * count * parameterMultiplier;
     return Number.isFinite(cost) ? Number(Math.max(0, cost).toFixed(2)) : 0;

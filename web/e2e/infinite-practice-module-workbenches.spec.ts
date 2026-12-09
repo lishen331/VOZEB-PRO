@@ -32,7 +32,7 @@ test("学校成员使用六个独立的无限练习工作台", async ({ browser,
             const entry = rolePage.locator("[data-practice-single-entry]");
             await expect(entry).toHaveCount(1);
             await expect(entry).toContainText("单项练习");
-            await expect(entry).toContainText("6 类练习");
+            await expect(entry).toContainText("8 类练习");
             const overflow = await rolePage.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
             expect(overflow.width).toBeLessThanOrEqual(overflow.viewport);
 
@@ -520,8 +520,10 @@ for (const { tool, previewLabel, action } of [
             await expect(practice.getByRole("button", { name: action, exact: true })).toBeDisabled();
             await expect(practice.getByRole("button", { name: "或从个人素材库选择", exact: true })).toBeVisible();
             if (tool === "ai-outpainting") {
-                await practice.getByLabel("扩图比例").selectOption("9:16");
-                await practice.getByLabel("输出分辨率").selectOption("4k");
+                await practice.getByRole("combobox", { name: "扩图比例" }).click();
+                await practice.getByRole("option", { name: "9:16", exact: true }).click();
+                await practice.getByRole("combobox", { name: "输出分辨率" }).click();
+                await practice.getByRole("option", { name: "4K · 4096px", exact: true }).click();
             }
             const preview = practice.getByRole("img", { name: previewLabel, exact: true });
             const receive = () => practice.waitForResponse((response) => response.url().endsWith("/api/reference-assets") && response.request().method() === "POST");
@@ -557,8 +559,8 @@ for (const { tool, previewLabel, action } of [
                 }
             }
             if (tool === "ai-outpainting") {
-                await expect(practice.getByLabel("扩图比例")).toHaveValue("9:16");
-                await expect(practice.getByLabel("输出分辨率")).toHaveValue("4k");
+                await expect(practice.getByRole("combobox", { name: "扩图比例" })).toHaveText("9:16");
+                await expect(practice.getByRole("combobox", { name: "输出分辨率" })).toHaveText("4K · 4096px");
             }
             if (tool === "local-edit") await expect(practice.getByLabel("编辑选区画布")).toBeVisible();
             expect(await practice.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await practice.evaluate(() => window.innerWidth));

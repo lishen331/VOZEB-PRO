@@ -1,5 +1,5 @@
 import type { PracticeImageTool } from "./generation-task-types";
-import { supportsPracticeMaskEdit } from "./practice-image-capabilities";
+import { supportsPracticeMaskEdit, supportsPracticeReferenceLocalEdit } from "./practice-image-capabilities";
 import type { AuthSettings, LogicalModel, LogicalModelBinding, LogicalModelCapabilityProfile, PracticeModelPoolConfig, PracticePoolKind, RunningHubWorkflowConfig, SystemModelChannel } from "@/lib/auth/store";
 import type { LogicalModelCapability } from "@/lib/auth/store";
 import type { PracticeExecutionProfile } from "@/lib/practice-domain";
@@ -336,12 +336,25 @@ export function resolvePracticeGenerationCandidates(
     capability: LogicalModelCapability,
     requestedModel: string,
     context: PracticeWorkflowContext | undefined,
+    imageReferenceCount = 2,
 ): ResolvedLogicalModel[] {
     const executionProfile: PracticeExecutionProfile = context?.executionProfile === "open-source-practice" ? "open-source-practice" : "production";
     if (executionProfile !== "open-source-practice") return resolveLogicalModelCandidates(settings, capability, requestedModel, "", executionProfile);
+    if (context?.practiceImageTool === "storyboard") {
+        if (capability !== "text" && capability !== "image") return [];
+        const expectedModel = capability === "text" ? settings.practiceDefaultModels?.visionModel : settings.practiceDefaultModels?.imageModel;
+        if (!expectedModel || expectedModel !== requestedModel) return [];
+        return resolveLogicalModelCandidates(settings, capability, expectedModel, "", executionProfile).filter((candidate) => {
+            if (candidate.overflow || candidate.logicalModelId !== expectedModel) return false;
+            const { advancedConfig } = toSystemGenerationChannel(candidate);
+            if (advancedConfig?.protocol === "runninghub") return false;
+            if (capability === "text") return candidate.capabilityProfile?.supportsImageInput === true;
+            return advancedConfig?.supportsReferenceImage === true && candidate.capabilityProfile?.supportsReferenceImage !== false && (candidate.capabilityProfile?.maxReferenceImages ?? 2) >= imageReferenceCount;
+        });
+    }
     if (context?.practiceImageTool) {
         const tool = context.practiceImageTool;
-        const vision = tool === "reverse-prompt";
+        const vision = tool === "reverse-prompt" || tool === "video-reverse-prompt";
         if (capability !== (vision ? "text" : "image") || requestedModel !== practiceCanvasVirtualModel(capability)) return [];
         const candidates = collectPracticePoolCandidates(settings, capability, vision ? "vision" : "image", "", true).filter((candidate) => supportsPracticeImageOperation(candidate, tool));
         return shufflePracticeCandidates(candidates);
@@ -363,11 +376,12 @@ function supportsPracticeImageOperation(candidate: ResolvedLogicalModel, tool: P
     const config = toSystemGenerationChannel(candidate);
     const advanced = config.advancedConfig;
     if (advanced?.protocol === "runninghub") return false;
-    if (tool === "reverse-prompt") return candidate.capabilityProfile?.supportsImageInput === true;
+    if (tool === "reverse-prompt" || tool === "video-reverse-prompt") return candidate.capabilityProfile?.supportsImageInput === true;
     if (tool === "reverse-prompt-trial") return !/(?:^|\/)images\/edits\/?$/i.test(advanced?.createPath || "");
     if (advanced?.supportsReferenceImage !== true || candidate.capabilityProfile?.supportsReferenceImage === false) return false;
     if (tool === "multi-angle" || tool === "expression-reference") return true;
-    if (tool === "ai-outpainting" || tool === "local-edit") return supportsPracticeMaskEdit(config);
+    if (tool === "local-edit") return supportsPracticeMaskEdit(config) || supportsPracticeReferenceLocalEdit(config);
+    if (tool === "ai-outpainting") return supportsPracticeMaskEdit(config);
     return false;
 }
 

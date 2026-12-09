@@ -55,7 +55,7 @@ describe("useCreateAgent submission retry", () => {
     });
 
     it("directly retries failed persisted tasks without rebuilding the composer or conversation", async () => {
-        const source = await readFile(resolve(process.cwd(), "src/app/(user)/create/page.tsx"), "utf8");
+        const source = await readFile(resolve(process.cwd(), "src/app/(user)/create/create-workbench.tsx"), "utf8");
         const retryStart = source.indexOf("const retryRound");
         const retrySource = source.slice(retryStart, source.indexOf("const uploadAttachments", retryStart));
 

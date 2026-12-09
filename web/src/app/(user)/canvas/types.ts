@@ -85,6 +85,7 @@ export type CanvasGroupMemberSnapshot = {
 };
 
 export type CanvasNodeMetadata = {
+    videoProcessing?: import("@/lib/canvas-video-processing").CanvasVideoJob;
     agentRunId?: string;
     agentTaskId?: string;
     agentGenerationTaskIds?: string[];

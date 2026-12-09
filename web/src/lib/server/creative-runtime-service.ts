@@ -7,6 +7,8 @@ import {
     type CreativeAssetType,
     type CreativeConversationStatus,
 } from "@/lib/creative-runtime-contract";
+import { canOpenCreativeAgent } from "@/lib/server/creative-agent-access";
+import { FeatureModuleDisabledError } from "@/lib/server/feature-module-access";
 import { creativeUploadLimitMessage, creativeUploadMaxBytes, isCreativeUploadMimeType } from "@/lib/creative-upload";
 import {
     createCreativeConversation,
@@ -45,6 +47,7 @@ export async function createConversationForUser(userId: string, value: unknown) 
     if (!source || !isCreativeConversationSourceCompatible(surface, source)) throw new CreativeRuntimeServiceError("创作会话来源不正确", 400);
     if (surface === "chat" && projectId) throw new CreativeRuntimeServiceError("普通对话不接受项目标识", 400);
     if (surface !== "chat" && !projectId) throw new CreativeRuntimeServiceError(surface === "canvas" ? "画布标识不能为空" : "短剧项目标识不能为空", 400);
+    if (surface === "chat" && source === "agent" && !(await canOpenCreativeAgent(userId))) throw new FeatureModuleDisabledError("creative-agent");
     return createCreativeConversation(userId, { surface, source, projectId, title });
 }
 

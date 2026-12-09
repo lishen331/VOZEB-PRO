@@ -260,6 +260,10 @@ function Get-Boundary($route) {
     if ($path -match "image-tasks|video-tasks|video-generation-tasks|audio-tasks|text-tasks") { return "PostgreSQL、积分、模型上游、媒体" }
     if ($path -like "/api/agent/*") { return "PostgreSQL、生成任务、模型上游" }
     if ($path -like "/api/drama/*") { return "PostgreSQL、生成任务、FFmpeg、媒体" }
+    if ($path -in @("/api/oidc/configuration", "/api/oidc/jwks")) { return "环境变量" }
+    if ($path -eq "/api/oidc/authorize") { return "PostgreSQL、Session Cookie" }
+    if ($path -eq "/api/oidc/token") { return "PostgreSQL、客户端密钥" }
+    if ($path -eq "/api/oidc/userinfo") { return "PostgreSQL、Bearer 令牌" }
     if ($path -like "/api/auth/email-code*") { return "PostgreSQL、SMTP、限流" }
     if ($path -like "/api/auth/avatar*") { return "PostgreSQL、本地媒体或 S3" }
     if ($path -like "/api/auth/*") { return "PostgreSQL、Session Cookie、审计" }
@@ -272,10 +276,23 @@ function Get-Boundary($route) {
 }
 
 function Get-Purpose($route) {
-    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]/events") { return "按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限" }
-    if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结积分预览名单或分页查询已确认批次" }
+    if ($route.path -eq "/api/oidc/configuration") { return '读取 OIDC 发现文档，公开路径为 `/.well-known/openid-configuration`' }
+    if ($route.path -eq "/api/oidc/jwks") { return '读取 OIDC 公钥集合，公开路径为 `/.well-known/jwks.json`' }
+    if ($route.path -eq "/api/oidc/authorize") { return "签发授权码，未登录时跳转到站点公开登录地址" }
+    if ($route.path -eq "/api/oidc/token") { return "校验 PKCE 并用一次性授权码换取令牌" }
+    if ($route.path -eq "/api/oidc/userinfo") { return "用访问令牌读取用户信息" }
+    if ($route.path -eq "/api/practice/video-reverse-prompt") { return '查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查' }
+    if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性" }
+    if ($route.path -eq "/api/agent/runs") { return "查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限" }
+    if ($route.path -eq "/api/creative/conversations") { return "分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结增加、扣减或清零的积分预览名单，也可分页查询已确认批次" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]") { return "产教运营和财务管理双权限；确认原批次或查看分页结果、实际积分合计及流水" }
-    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，逐账号提交并恢复待处理明细" }
+    if ($route.path -eq "/api/admin/prompts/[id]") { return "编辑公共提示词，按 published 上架或下架，以及删除记录" }
+    if ($route.path -eq "/api/public/prompt-images") { return "读取提示词封面缩略图；format=original 返回原图" }
+    if ($route.path -eq "/api/prompts") { return "分页、筛选或随机读取已上架公共提示词" }
+    if ($route.path -eq "/api/library-assets") { return "分页查询或保存本人素材；view=my-assets 在分页前仅纳入来自公共提示词库的文本收藏及媒体素材" }
+    if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，`?wait=1` 支持空闲等待入队通知，逐账号提交并恢复待处理明细" }
+    if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]/events") { return "按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限" }
     if ($route.path -eq "/api/admin/schools/[id]/members") { return "按学校分页查询成员；批量调整所选成员个人永久积分并记录流水" }
     if ($route.path -eq "/api/admin/works") { return "按来源、置顶与展示调整状态组合查询作品并分页；创建官方或模拟用户草稿，批量导入按行携带展示身份、作者名及幂等标识" }
     if ($route.path -eq "/api/admin/works/[id]") { return "读取官方作品当前版本、封面和有序媒体；更新官方草稿、展示身份及模拟用户昵称，或按确认版本删除从未发布的官方草稿；永久删除已下架作品，批量删除校验作品更新时间" }

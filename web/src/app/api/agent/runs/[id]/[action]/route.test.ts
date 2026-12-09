@@ -18,6 +18,7 @@ vi.mock("next/server", async (importOriginal) => {
 });
 vi.mock("@/lib/server/agent-run-recheck", () => ({ recheckAgentRun: mocks.recheck }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn(async () => ({ id: "user" })) }));
+vi.mock("@/lib/server/creative-agent-access", () => ({ canOpenCreativeAgent: vi.fn(async () => true) }));
 vi.mock("@/lib/auth/store", () => ({ getAuthSettings: mocks.getAuthSettings }));
 vi.mock("@/lib/server/agent-run-executor", () => ({ abortAgentRun: vi.fn() }));
 vi.mock("@/lib/server/agent-run-store", () => ({ getAgentRun: mocks.getAgentRun, setAgentRunStatus: mocks.setAgentRunStatus, updateAgentRunById: mocks.updateAgentRunById }));

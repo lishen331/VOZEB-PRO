@@ -211,6 +211,10 @@ export function getPublicWorkPublication(slug: string) {
     return requestWorkPublication<{ work: PublicWorkPublication }>(`/api/public/works/${encodeURIComponent(slug)}`).then((data) => data.work);
 }
 
+export function getPublicWorkPreview(slug: string) {
+    return requestWorkPublication<{ work: PublicWorkPublication; canRemix: boolean }>(`/api/public/works/${encodeURIComponent(slug)}?include=remix`);
+}
+
 export function getPublicWorkProcess(slug: string) {
     return requestWorkPublication<{ process: PublicProcessSnapshot }>(`/api/public/works/${encodeURIComponent(slug)}/process`).then((data) => data.process);
 }

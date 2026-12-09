@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import { emptyAdvancedConfig } from "@/lib/channel-protocol-registry";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImageTask } from "./image-task-store";
 const mocks = vi.hoisted(() => ({ read: vi.fn(), normalize: vi.fn(), record: vi.fn() }));
@@ -50,6 +52,50 @@ describe("canvas result delivery gate", () => {
         expect(mocks.record).toHaveBeenCalledWith("image", task, expect.objectContaining({ phase: "result_persist_failed", stage: "persist" }));
         expect(mocks.record.mock.calls.some((c) => c[2].phase === "result_persist_complete")).toBe(false);
     });
+});
+
+it("persists composed local edits without publishing the unprotected upstream original", async () => {
+    const png = async (rgba: number[]) =>
+        `data:image/png;base64,${(
+            await sharp(Buffer.from(rgba), { raw: { width: 2, height: 1, channels: 4 } })
+                .png()
+                .toBuffer()
+        ).toString("base64")}`;
+    const remoteUrl = "https://cdn.example/provider.png";
+    const source = await png([255, 0, 0, 255, 255, 0, 0, 255]);
+    const mask = await png([255, 255, 255, 255, 0, 0, 0, 0]);
+    const generated = await png([0, 255, 0, 255, 0, 255, 0, 255]);
+    mocks.read.mockResolvedValue({ dataUrl: generated, remoteUrl });
+    const guidedTask: ImageTask = {
+        ...task,
+        source: "practice",
+        executionProfile: "open-source-practice",
+        practiceImageTool: "local-edit",
+        kind: "edit",
+        references: [{ dataUrl: source }],
+        mask: { dataUrl: mask },
+        config: {
+            ...task.config,
+            model: "MiniMax-H3-Image",
+            advancedConfig: {
+                ...emptyAdvancedConfig(),
+                protocol: "custom",
+                supportsReferenceImage: true,
+                createPath: "/images/generations",
+                editPath: "/images/edits",
+                resultField: "data[0].url",
+                editRequestTemplate: '{"images":"{{image_objects}}"}',
+            },
+        },
+    };
+    await prepareImageTaskResults(guidedTask, { dataUrl: remoteUrl, remoteUrl }, "https://platform.example", "");
+    const [{ url, remoteUrl: persistedRemote }] = mocks.normalize.mock.calls[0][0];
+    expect(persistedRemote).toBeUndefined();
+    const bytes = await sharp(Buffer.from(url.split(",")[1], "base64"))
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+    expect([...bytes]).toEqual([255, 0, 0, 255, 0, 255, 0, 255]);
 });
 
 it("applies Canvas delivery gates to canonical surface even if the logging source is omitted", async () => {
