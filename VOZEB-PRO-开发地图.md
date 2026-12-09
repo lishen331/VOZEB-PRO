@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-09，`codex/release-image-pricing-v0870` 分支。当前源码包含 79 个 `page.tsx` 页面入口、454 个 API Route 文件和 150 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-09，`codex/release-mj-tier-pricing-v0872` 分支。当前源码包含 79 个 `page.tsx` 页面入口、454 个 API Route 文件和 150 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -386,6 +386,7 @@ flowchart LR
 - 后台减法：渠道表单只有名称、Base URL、API Key、启用；工作流编辑器不再展示创建/查询路径、任务 ID/状态/结果字段和请求模板，这些由 `normalizeRunningHubWorkflowConfig` 按 Demo 固定协议填充。
 - 启用硬门槛：`setWorkflowEnabled` 要求渠道已启用、已拉取 API JSON、输入/节点/输出映射非空、最近测试成功且 fingerprint 与当前配置一致；`copyWorkflowVersion` 拒绝 `activateVersion`，新版本必须重新测试。
 - 运行链路：`resolvePracticeGenerationCandidates`（[runninghub-workflow-runtime.ts](web/src/lib/server/runninghub-workflow-runtime.ts)）是图片/视频/音频/文本任务 Route 的统一候选入口——正式生产走逻辑模型；练习图片/视频/音频只按精确 `workflowCode` 选启用工作流，不回退普通模型；练习文本（剧本）继续走练习用途逻辑模型。`/api/practice/modules` 的 `models` 只是由启用工作流即时投影的兼容 DTO。
+- 生产 `mj_imagine`：`closed-model-pricing.ts` 统一解析画布报价及九档售价。`image-task-custom.ts` 用 `system-ai-billing.ts` 签名传递站内档位，系统代理验签，在扣费指纹中区分档位且不向上游透传。
 - 系统代理：`/api/ai/system/[channelId]` 对练习工作流按 workflowKey/workflowCode 解析固定端点并放行，不再要求 `channel.models` 或逻辑模型绑定，但仍校验请求能力与工作流能力一致。
 - 回归：`runninghub-workflow-runtime.test.ts` 覆盖七条 Demo 工作流按 workflowCode 精确路由；`runninghub-demo-workflow-e2e-contract.test.ts` 断言 Workflow ID、nodeInfoList 与输出类型；e2e `admin-runninghub-workflow-discovery.spec.ts` 覆盖“拉取 → 测试 → 启用 → 修改后 409”。
 

@@ -1,4 +1,4 @@
-import { imageQualityBillingKey, imageResolutionBillingKey, imageResolutionFromRequestValue, normalizeImageResolution, type ImageResolution } from "./image-generation-params";
+import { imageQualityBillingKey, imageResolutionBillingKey, imageResolutionFromQuality, imageResolutionFromRequestValue, normalizeImageResolution, type ImageResolution } from "./image-generation-params";
 
 type QualityRates = readonly [low: number, medium: number, high: number];
 const APPROVED_IMAGE_TIERS = {
@@ -37,17 +37,37 @@ function logicalId(model: string) {
     return (separator >= 0 ? model.slice(separator + 2) : model).trim().toLowerCase();
 }
 
+export function isMidjourneyImagine(model: string) {
+    return logicalId(model) === "mj_imagine";
+}
+
+export type MidjourneyPriceTier = `${ImageResolution}:${"low" | "medium" | "high"}`;
+
+export function isMidjourneyPriceTier(tier: string): tier is MidjourneyPriceTier {
+    return /^(1k|2k|4k):(low|medium|high)$/.test(tier);
+}
+
+export function midjourneyPriceTier(input: { resolution?: string; quality?: string }): MidjourneyPriceTier {
+    const resolution = normalizeImageResolution(input.resolution) || imageResolutionFromQuality(input.quality);
+    return `${resolution}:${(["low", "medium", "high"] as const)[qualityIndex(input.quality)]}`;
+}
+
+export function midjourneyTierPoints(tier: MidjourneyPriceTier, count: number) {
+    const [resolution, quality] = tier.split(":");
+    return APPROVED_IMAGE_TIERS.midjourney[resolution as ImageResolution][qualityIndex(quality)] * count;
+}
+
 export function closedImagePoints(model: string, resolution: unknown, quality: unknown, count: number) {
     const tier = imageResolutionFromRequestValue(resolution) || "1k";
     const id = logicalId(model);
-    // Imagine accepts a prompt, not independently selectable resolution or quality.
-    if (id === "mj_imagine") return APPROVED_IMAGE_TIERS.midjourney["1k"][0] * count;
+    if (id === "mj_imagine") return APPROVED_IMAGE_TIERS.midjourney[tier][qualityIndex(quality)] * count;
     const rates = id === "nano-banana2" ? APPROVED_IMAGE_TIERS.banana2[tier] : IMAGE_POINTS.get(id)?.[tier];
     return rates ? rates[qualityIndex(quality)] * count : undefined;
 }
 
 /** Match the production image request when quoting before the provider payload exists. */
 export function quoteClosedImagePoints(input: { model: string; size?: string; resolution?: string; quality?: string }, count: number) {
+    if (isMidjourneyImagine(input.model)) return midjourneyTierPoints(midjourneyPriceTier(input), count);
     const size = input.size?.trim().toLowerCase();
     if (logicalId(input.model) === "nano-banana2") {
         // WCAPIS only sends pixels for an explicit size or a resolution paired with a ratio.

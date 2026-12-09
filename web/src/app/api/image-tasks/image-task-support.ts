@@ -25,6 +25,7 @@ import { registerGenerationTaskAssetsForUser } from "@/lib/server/creative-runti
 import { createSignedReferenceAssetUrl, signReferenceAssetInputUrl } from "@/lib/server/reference-asset-access";
 import { assertCapabilityConstraints } from "@/lib/server/capability-constraints";
 import { resolveModelPollingAttempts, resolveModelRequestTimeoutMs } from "@/lib/server/model-request-policy";
+import type { MidjourneyPriceTier } from "@/lib/closed-model-pricing";
 import { systemAiBillingHeaders, systemAiRouteHeaders } from "@/lib/server/system-ai-billing";
 import { attachPracticeWorkflowToChannel, resolvePracticeGenerationCandidates } from "@/lib/server/runninghub-workflow-runtime";
 import { refundGenerationCharge } from "@/lib/server/generation-charge-service";
@@ -280,14 +281,14 @@ export function isInternalSystemProxyBase(value: string) {
     }
 }
 
-export function taskHeaders(config: ImageTaskConfig, cookie: string, pointsIdempotencyKey?: string, billingContext?: SchoolComputeBillingContext) {
+export function taskHeaders(config: ImageTaskConfig, cookie: string, pointsIdempotencyKey?: string, billingContext?: SchoolComputeBillingContext, midjourneyTier?: MidjourneyPriceTier) {
     const headers = new Headers();
     const internal = config.baseUrl.startsWith("/");
     const workerHeaders = maintenanceWorkerContextHeaders(cookie);
     if (internal && workerHeaders) Object.entries(workerHeaders).forEach(([key, value]) => headers.set(key, value));
     else if (internal && cookie) headers.set("cookie", cookie);
     if (internal) {
-        Object.entries(systemAiBillingHeaders(generationModelId(config), pointsIdempotencyKey, config.model, config.executionProfile, billingContext)).forEach(([key, value]) => headers.set(key, value));
+        Object.entries(systemAiBillingHeaders(generationModelId(config), pointsIdempotencyKey, config.model, config.executionProfile, billingContext, midjourneyTier)).forEach(([key, value]) => headers.set(key, value));
         Object.entries(systemAiRouteHeaders({ logicalModel: generationModelId(config), routeLogicalModel: config.routeLogicalModel, channelId: config.channelId, upstreamModel: config.model })).forEach(([key, value]) => headers.set(key, value));
     }
     if (pointsIdempotencyKey?.trim()) {

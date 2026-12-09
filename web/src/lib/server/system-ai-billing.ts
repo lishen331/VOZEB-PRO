@@ -1,3 +1,4 @@
+import { isMidjourneyPriceTier, type MidjourneyPriceTier } from "@/lib/closed-model-pricing";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PracticeExecutionProfile } from "@/lib/practice-domain";
 import type { SchoolComputeBillingContext } from "@/lib/school-compute-domain";
@@ -8,6 +9,7 @@ export const SYSTEM_AI_POINTS_SIGNATURE_HEADER = "x-vozeb-pro-points-signature";
 export const SYSTEM_AI_UPSTREAM_MODEL_HEADER = "x-vozeb-pro-upstream-model";
 export const SYSTEM_AI_EXECUTION_PROFILE_HEADER = "x-vozeb-pro-execution-profile";
 export const SYSTEM_AI_BILLING_CONTEXT_HEADER = "x-vozeb-pro-billing-context";
+export const SYSTEM_AI_MJ_PRICE_TIER_HEADER = "x-vozeb-pro-mj-price-tier";
 export const SYSTEM_AI_ROUTE_LOGICAL_MODEL_HEADER = "x-vozeb-pro-route-logical-model";
 export const SYSTEM_AI_ROUTE_SIGNATURE_HEADER = "x-vozeb-pro-route-signature";
 
@@ -19,7 +21,7 @@ export type SystemAiBilling = {
     billingReceiptId?: string;
 };
 
-export function systemAiBillingHeaders(logicalModel: string, idempotencyKey?: string, upstreamModel?: string, executionProfile: PracticeExecutionProfile = "production", billingContext?: SchoolComputeBillingContext) {
+export function systemAiBillingHeaders(logicalModel: string, idempotencyKey?: string, upstreamModel?: string, executionProfile: PracticeExecutionProfile = "production", billingContext?: SchoolComputeBillingContext, midjourneyTier?: MidjourneyPriceTier) {
     const normalizedLogicalModel = logicalModel.trim();
     const normalizedIdempotencyKey = idempotencyKey?.trim();
     const normalizedUpstreamModel = upstreamModel?.trim();
@@ -28,7 +30,8 @@ export function systemAiBillingHeaders(logicalModel: string, idempotencyKey?: st
         ...(normalizedIdempotencyKey
             ? {
                   [SYSTEM_AI_POINTS_IDEMPOTENCY_HEADER]: normalizedIdempotencyKey,
-                  [SYSTEM_AI_POINTS_SIGNATURE_HEADER]: signSystemAiBusinessRequest(normalizedLogicalModel, normalizedIdempotencyKey, normalizedUpstreamModel || "", executionProfile, billingContext),
+                  [SYSTEM_AI_POINTS_SIGNATURE_HEADER]: signSystemAiBusinessRequest(normalizedLogicalModel, normalizedIdempotencyKey, normalizedUpstreamModel || "", executionProfile, billingContext, midjourneyTier),
+                  ...(midjourneyTier ? { [SYSTEM_AI_MJ_PRICE_TIER_HEADER]: midjourneyTier } : {}),
               }
             : {}),
         ...(normalizedUpstreamModel ? { [SYSTEM_AI_UPSTREAM_MODEL_HEADER]: normalizedUpstreamModel } : {}),
@@ -48,11 +51,14 @@ export function readVerifiedSystemAiBusinessRequest(headers: Headers, logicalMod
     const rawBillingContext = headers.get(SYSTEM_AI_BILLING_CONTEXT_HEADER);
     const billingContext = parseBillingContext(rawBillingContext);
     if (rawBillingContext && !billingContext) return undefined;
-    const expected = signSystemAiBusinessRequest(logicalModel.trim(), businessRequestId, upstreamModel.trim(), requestedProfile, billingContext);
+    const rawTier = headers.get(SYSTEM_AI_MJ_PRICE_TIER_HEADER);
+    const midjourneyTier = rawTier && isMidjourneyPriceTier(rawTier) ? rawTier : undefined;
+    if (rawTier !== null && !midjourneyTier) return undefined;
+    const expected = signSystemAiBusinessRequest(logicalModel.trim(), businessRequestId, upstreamModel.trim(), requestedProfile, billingContext, midjourneyTier);
     const receivedBytes = Buffer.from(signature);
     const expectedBytes = Buffer.from(expected);
     if (receivedBytes.length !== expectedBytes.length || !timingSafeEqual(receivedBytes, expectedBytes)) return undefined;
-    return { businessRequestId, billingContext };
+    return { businessRequestId, billingContext, ...(midjourneyTier ? { midjourneyTier } : {}) };
 }
 
 export function readVerifiedSystemAiBusinessRequestId(headers: Headers, logicalModel: string, upstreamModel: string, executionProfile?: PracticeExecutionProfile) {
@@ -103,9 +109,19 @@ function signSystemAiRoute(logicalModel: string, routeLogicalModel: string, chan
         .digest("base64url");
 }
 
-function signSystemAiBusinessRequest(logicalModel: string, businessRequestId: string, upstreamModel: string, executionProfile: PracticeExecutionProfile = "production", billingContext?: SchoolComputeBillingContext) {
+function signSystemAiBusinessRequest(logicalModel: string, businessRequestId: string, upstreamModel: string, executionProfile: PracticeExecutionProfile = "production", billingContext?: SchoolComputeBillingContext, midjourneyTier?: MidjourneyPriceTier) {
     return createHmac("sha256", systemAiPointsSigningSecret())
-        .update([SYSTEM_AI_POINTS_SIGNATURE_VERSION, normalizeBillingModel(logicalModel), businessRequestId, normalizeBillingModel(upstreamModel), executionProfile, billingContext ? serializeBillingContext(billingContext) : ""].join("\0"))
+        .update(
+            [
+                SYSTEM_AI_POINTS_SIGNATURE_VERSION,
+                normalizeBillingModel(logicalModel),
+                businessRequestId,
+                normalizeBillingModel(upstreamModel),
+                executionProfile,
+                billingContext ? serializeBillingContext(billingContext) : "",
+                ...(midjourneyTier ? [midjourneyTier] : []),
+            ].join("\0"),
+        )
         .digest("base64url");
 }
 

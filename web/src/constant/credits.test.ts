@@ -22,10 +22,17 @@ it("quotes fixed production rates without applying the legacy model price or mul
     expect(requestCreditCost({ ...settings, kind: "video", model: "cdance2.0-fast-0807", videoQuality: "1080p", videoSeconds: 5 })).toBeNaN();
 });
 
-it("quotes the same tier WCAPIS will submit and ignores unfulfilled MJ options", () => {
+it("quotes the same tier WCAPIS will submit and quotes MJ pricing choices independently of aspect ratio", () => {
     const options = { apiSource: "system", kind: "image", model: "nano-banana2", quality: "high" } as const;
     expect(requestCreditCost({ ...options, size: "16:9", resolution: "4k" })).toBe(431);
     expect(requestCreditCost({ ...options, size: "16:9" })).toBe(207);
     expect(requestCreditCost({ ...options, size: "auto", resolution: "4k" })).toBe(207);
-    expect(requestCreditCost({ ...options, model: "mj_imagine", size: "16:9", resolution: "4k", count: 2 })).toBe(70);
+    expect(requestCreditCost({ ...options, model: "mj_imagine", size: "auto", resolution: "4k", count: 2 })).toBe(696);
+});
+
+it("quotes the same derived MJ resolution shown when no explicit selection was saved", () => {
+    const settings = { apiSource: "system", kind: "image", model: "mj_imagine", size: "auto" } as const;
+    expect(requestCreditCost({ ...settings, quality: "low" })).toBe(35);
+    expect(requestCreditCost({ ...settings, quality: "medium" })).toBe(117);
+    expect(requestCreditCost({ ...settings, quality: "high" })).toBe(348);
 });
