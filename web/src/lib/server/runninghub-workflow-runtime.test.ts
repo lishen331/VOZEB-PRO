@@ -433,6 +433,39 @@ describe("practice canvas model pool", () => {
         expect(resolvePracticeGenerationCandidates(settings, "image", "gamaimage", { executionProfile: "production" })).toEqual([]);
     });
 
+    it("admits all four reference-guided models for local edit, but not unverified custom outpainting", () => {
+        const models = ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"];
+        const channels = models.map((model) => {
+            const channel = poolChannel({ id: model.toLowerCase(), models: [model] });
+            const minimax = model.startsWith("MiniMax");
+            return {
+                ...channel,
+                advancedConfig: {
+                    ...channel.advancedConfig,
+                    protocol: "custom",
+                    supportsReferenceImage: true,
+                    resultField: minimax ? "data[0].url" : "output.choices[0].message.content[0].image",
+                    createPath: minimax ? "/images/generations" : "/api/v1/services/aigc/multimodal-generation/generation",
+                    editPath: minimax ? "/v1/images/edits" : "",
+                    ...(minimax ? { editRequestTemplate: '{"images":"{{image_objects}}"}' } : { requestTemplate: '{"input":{"messages":[{"role":"user","content":"{{image_content}}"}]}}' }),
+                },
+            } as typeof channel;
+        });
+        const unrelated = { ...channels[0], id: "unrelated", advancedConfig: { ...channels[0].advancedConfig!, editRequestTemplate: '{"image":"{{image}}"}' } };
+        const settings = { logicalModels: practicePoolLogicalModels([...channels, unrelated]), systemChannels: [...channels, unrelated] };
+        const candidates = (practiceImageTool: "local-edit" | "ai-outpainting", scope = settings) => resolvePracticeGenerationCandidates(scope, "image", "gamaimage", { executionProfile: "open-source-practice", practiceImageTool });
+        expect(
+            candidates("local-edit")
+                .map((item) => item.upstreamModel)
+                .sort(),
+        ).toEqual([...models].sort());
+        expect(candidates("local-edit").map((item) => item.channelId)).not.toContain("unrelated");
+        expect(candidates("ai-outpainting")).toEqual([]);
+        const disabled = candidates("local-edit")[0].logicalModelId;
+        const configured = { ...settings, practiceModelPool: { pools: { image: { [disabled]: false } } } };
+        expect(candidates("local-edit", configured).map((item) => item.logicalModelId)).not.toContain(disabled);
+    });
+
     it("filters standalone practice pool candidates by operation and never borrows a workflow channel", () => {
         const channel = (id: string, protocol: string, supportsReferenceImage: boolean, createPath = "/images/generations", editPath = "") => {
             const value = poolChannel({ id, models: [id] });

@@ -8,6 +8,8 @@ import { buildYumengImageRequest, resolveYumengImageResolution } from "@/lib/yum
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
 
 import { buildImageTaskPrompt } from "@/lib/image-reference-prompt";
+import { supportsPracticeReferenceLocalEdit } from "@/lib/server/practice-image-capabilities";
+import { preparePracticeLocalEditGuide } from "@/lib/server/practice-local-edit-service";
 
 import { buildModelBayImageTaskRequest, buildTuziImageTaskFormData, buildTuziImageTaskJsonRequest, isAsyncImageTaskProtocol, type AsyncImageTaskProtocol } from "./image-task-async-request";
 import { publicImageReferenceRequestUrl } from "./image-task-reference-urls";
@@ -101,21 +103,30 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
         const response = await imageSubmissionFetch(config, url, { method: "POST", headers, body: JSON.stringify(payload), cache: "no-store" });
         return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
     }
-    const size = resolveDeclarativeImageSize(config);
+    const guided = task.executionProfile === "open-source-practice" && task.kind === "edit" && task.practiceImageTool === "local-edit" && supportsPracticeReferenceLocalEdit(config);
+    const size = resolveDeclarativeImageSize(config) || (guided && /^minimax-h3-image/i.test(config.model) ? "auto" : "");
     if (isAsyncImageTaskProtocol(advanced.protocol)) return runAsyncImageTask(task, advanced.protocol, size, origin, publicOrigin, cookie, singleStep);
     const [width, height] = /^\d+x\d+$/.test(size) ? size.split("x").map(Number) : [undefined, undefined];
     const context = { ownerUserId: task.userId, taskId: task.id };
     const inlineReferences = advanced.protocol === "stable-diffusion" || /\bbase64\b|data:image|\binline\b/i.test(advanced.referenceRule || "");
+    let references = task.references;
+    if (guided) {
+        if (references.length !== 1 || !task.mask) throw new GenerationSubmissionSafeFailure("局部修改需要一张原图和一个蒙版");
+        const [source, mask] = await Promise.all([imageReferenceToDataUrl(references[0], "source.png", origin, cookie), imageReferenceToDataUrl(task.mask, "mask.png", origin, cookie)]);
+        const guide = await preparePracticeLocalEditGuide(source, mask);
+        references = [inlineReferences ? { dataUrl: source } : references[0], { dataUrl: guide }];
+    }
     const images = (
         await Promise.all(
-            task.references.map((reference, index) => (inlineReferences ? imageReferenceToDataUrl(reference, reference.name || `reference-${index + 1}.png`, origin, cookie) : publicImageReferenceRequestUrl(reference, origin, publicOrigin, context))),
+            references.map((reference, index) => (inlineReferences ? imageReferenceToDataUrl(reference, reference.name || `reference-${index + 1}.png`, origin, cookie) : publicImageReferenceRequestUrl(reference, origin, publicOrigin, context))),
         )
     ).filter(Boolean);
     const outputCount = config.outputMode === "layers" ? undefined : 1;
     // MiniMax 图片编辑只认 `images:[{image_url}]`；千问的 content 数组要 `{"image":url}` 且最后必须带文本项
     //（无参考图时上游会报 content list cannot be empty）；千问 `size` 还只认 `<宽>*<高>`。
     // 三个都按渠道配置的模板取用，未使用的渠道无副作用。
-    const prompt = task.upstreamPrompt || withSystemPrompt(config, withImageOutputInstructions(config, task.prompt));
+    const instruction = task.upstreamPrompt || withSystemPrompt(config, withImageOutputInstructions(config, task.prompt));
+    const prompt = guided ? `第一张图是待编辑原图，第二张图是位置引导，不是输出内容。只修改第二张图白色区域对应的内容；保留黑色区域对应的原图以及原图构图、宽高比。\n${instruction}` : instruction;
     const imageObjects = images.map((imageUrl) => ({ image_url: imageUrl }));
     const contentParts = [...images.map((imageUrl) => ({ image: imageUrl })), { text: prompt }];
     const values = {
@@ -166,7 +177,7 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
         const quality = imageQualityBillingKey(config.quality);
         if (quality === "low" || quality === "medium" || quality === "high") payload.quality = quality;
     }
-    if (!workflow && advanced.protocol === "custom" && !size && /^qwen-image-2\.1-(?:pro|turbo)$/.test(config.model) && /^\/(?:api\/v1\/)?services\/aigc\/multimodal-generation\/generation$/.test(path)) {
+    if (!workflow && advanced.protocol === "custom" && !size && /^qwen-image-2\.1-(?:pro|turbo)$/i.test(config.model) && /^\/?(?:api\/v1\/)?services\/aigc\/multimodal-generation\/generation\/?$/i.test(path)) {
         omitDashScopeAutoSize(payload, requestTemplate);
     }
     const url = taskUrl(config, path, origin);
