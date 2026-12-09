@@ -1,4 +1,4 @@
-﻿name: Production image
+name: Production image
 
 on:
   push:
@@ -20,8 +20,6 @@ permissions:
 
 env:
   IMAGE_NAME: ghcr.io/lishen331/vozeb-pro
-  # 国内镜像，生产服务器直连 ghcr.io 会在传输中途被重置，拉取大层永远完不成
-  PRODUCTION_IMAGE_PROXY: ghcr.nju.edu.cn
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
 jobs:
@@ -29,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_sha: ${{ steps.release.outputs.sha }}
+      image_digest: ${{ steps.image.outputs.digest }}
     defaults:
       run:
         working-directory: web
@@ -78,6 +77,10 @@ jobs:
           pnpm test
           pnpm run format:check
 
+      - name: Check artifact deployment contract (isolated fixtures)
+        working-directory: .
+        run: python3 scripts/test-production-artifact-deploy.py
+
       - name: Production build
         run: pnpm run build
         env:
@@ -94,6 +97,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push immutable production images
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -102,6 +106,7 @@ jobs:
           tags: |
             ${{ env.IMAGE_NAME }}:${{ env.RELEASE_TAG }}
             ${{ env.IMAGE_NAME }}:sha-${{ steps.release.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ steps.release.outputs.sha }}
           cache-from: type=gha,scope=production-amd64
           cache-to: type=gha,mode=max,scope=production-amd64
 
@@ -111,32 +116,17 @@ jobs:
     environment: production
     env:
       RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+      IMAGE_DIGEST: ${{ needs.build.outputs.image_digest }}
       PRODUCTION_SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
       PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
       PRODUCTION_SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
       PRODUCTION_SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
     steps:
-      - name: Checkout release compose
+      - name: Checkout exact built revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull immutable production image
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            printf 'Release tag must match vX.Y.Z: %s\n' "$RELEASE_TAG" >&2
-            exit 1
-          fi
-          docker pull "${IMAGE_NAME}:sha-${RELEASE_SHA}"
+          ref: ${{ needs.build.outputs.release_sha }}
+          persist-credentials: false
 
       - name: Deploy with health check and rollback
         shell: bash
@@ -173,94 +163,6 @@ jobs:
             -o ServerAliveCountMax=20
           )
           target="$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST"
-          image="${IMAGE_NAME}:sha-${RELEASE_SHA}"
-          # 先经国内镜像按 digest 拉，镜像站按标签会滞后，digest 则由 Docker 在拉取时校验。
-          # 取不到 digest 就跳过镜像，直接走 ghcr.io。
-          digest="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
-          proxy_image=""
-          if [ -n "$digest" ]; then
-            proxy_image="${PRODUCTION_IMAGE_PROXY}/${IMAGE_NAME#ghcr.io/}@${digest}"
-          fi
-
-          scp \
-            -i "$key_file" \
-            -P "$PRODUCTION_SSH_PORT" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$known_hosts_file" \
-            compose.production.yml \
-            "${target}:/opt/vozeb-pro/production/compose.production.yml"
-          # Each attempt gets a long timeout on purpose: killing `docker pull` discards
-          # layers that were downloaded but not yet extracted, so short kill-and-retry
-          # loops redownload the same large layers forever (same fix as staging).
-          ssh "${ssh_args[@]}" "$target" "IMAGE='$image' PROXY_IMAGE='$proxy_image' bash -s" <<'REMOTE'
-          set -euo pipefail
-          printf 'Docker pull diagnostics before production deploy:\n'
-          docker version --format '{{.Server.Version}}' || true
-          docker system df || true
-          df -h / /var/lib/docker 2>/dev/null || df -h / || true
-          pulled=""
-          # 直连 ghcr.io 在生产服务器上传输中途会被重置，大层永远拉不完。
-          # 先走国内镜像，镜像失败或卡住再回退直连。
-          if [ -n "$PROXY_IMAGE" ]; then
-            proxy_start=$(date +%s)
-            if timeout -k 30 900 docker pull "$PROXY_IMAGE"; then
-              docker tag "$PROXY_IMAGE" "$IMAGE"
-              pulled="yes"
-              printf 'Image pulled from proxy %s in %ss\n' "$PROXY_IMAGE" "$(( $(date +%s) - proxy_start ))"
-            else
-              printf 'Proxy pull failed after %ss; falling back to GHCR\n' "$(( $(date +%s) - proxy_start ))" >&2
-            fi
-          fi
-          for attempt in $(seq 1 3); do
-            [ -n "$pulled" ] && break
-            printf 'Production image pull attempt %s/3 (up to 20 minutes)\n' "$attempt"
-            if timeout -k 30 1200 docker pull "$IMAGE"; then
-              pulled="yes"
-              printf 'Production image pull succeeded on attempt %s/3\n' "$attempt"
-              break
-            fi
-            printf 'Production image pull attempt %s/3 did not finish within 20 minutes; retrying\n' "$attempt" >&2
-            df -h / /var/lib/docker 2>/dev/null >&2 || true
-            sleep 10
-          done
-          if [ -z "$pulled" ]; then
-            printf 'Production image pull failed after 3 attempts.\n' >&2
-            docker system df || true
-            exit 1
-          fi
-          REMOTE
-          old_image="$(ssh "${ssh_args[@]}" "$target" \
-            "docker inspect --format '{{.Config.Image}}' vozeb-pro 2>/dev/null || true")"
-
-          ssh "${ssh_args[@]}" "$target" \
-            "cd /opt/vozeb-pro/production && sed -i 's#^VOZEB_PRO_IMAGE=.*#VOZEB_PRO_IMAGE=$image#' .env && chmod 600 .env && VOZEB_PRO_IMAGE='$image' docker compose -f compose.production.yml up -d --pull never"
-
-          healthy=false
-          for attempt in $(seq 1 30); do
-            if ssh "${ssh_args[@]}" "$target" \
-              'curl --fail --silent --show-error --output /dev/null --max-time 10 http://127.0.0.1:3000/api/health/ready'; then
-              printf 'Production readiness check passed on attempt %s/30\n' "$attempt"
-              healthy=true
-              break
-            fi
-            if [ "$attempt" -lt 30 ]; then
-              sleep 5
-            fi
-          done
-
-          if [ "$healthy" != true ]; then
-            printf 'Production readiness check failed after 30 attempts; compose status:\n' >&2
-            ssh "${ssh_args[@]}" "$target" \
-              'cd /opt/vozeb-pro/production && docker compose -f compose.production.yml ps' >&2 || true
-            if [ -n "$old_image" ]; then
-              printf 'Rolling back to the previous image.\n' >&2
-              ssh "${ssh_args[@]}" "$target" \
-                "cd /opt/vozeb-pro/production && VOZEB_PRO_IMAGE='$old_image' docker compose -f compose.production.yml up -d --pull never" || true
-            fi
-            exit 1
-          fi
-
-          ssh "${ssh_args[@]}" "$target" \
-            'cd /opt/vozeb-pro/production && docker compose -f compose.production.yml ps'
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ && "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          compose_sha="$(sha256sum compose.production.yml | cut -d ' ' -f 1)"
+          ssh "${ssh_args[@]}" "$target" /usr/local/sbin/vozeb-production-deploy "${IMAGE_NAME}@${IMAGE_DIGEST}" "$RELEASE_SHA" "$compose_sha"

@@ -81,4 +81,4 @@ curl --fail http://127.0.0.1:3001/api/health/ready
 
 ## 正式环境
 
-当前任务只覆盖 `develop` 的测试环境自动部署。正式环境的标签发布、数据库迁移、备份和回滚必须在确认正式服务器拓扑、镜像来源、持久化卷和人工审批规则后另行补充，不能从测试环境流程推断。
+正式发布使用 `main` 上已验收提交的 `vX.Y.Z` 标签。`Production image` 在 GitHub Actions 构建镜像，并把镜像摘要、源码 SHA 和 Compose SHA-256 交给生产部署入口。入口在共享锁内核对运行基线和 Compose，只切换 Web 与生成 Worker。健康检查失败时恢复前一镜像；Compose 或数据库变更需要单独安排。

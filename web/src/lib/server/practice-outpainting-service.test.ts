@@ -32,6 +32,11 @@ describe("practice outpainting pixels", () => {
         expect([...pixels.subarray(24, 28)]).toEqual([255, 0, 0, 128]);
         await expect(composeOutpainting(encoded(original), encoded(original), geometry)).rejects.toThrow("尺寸");
     });
+    it("rejects correct-size images whose expanded pixels are still transparent", async () => {
+        const original = `data:image/png;base64,${(await source()).toString("base64")}`;
+        const input = await prepareOutpainting(original, geometry);
+        await expect(composeOutpainting(original, input.image, geometry)).rejects.toThrow("未填满扩图区域");
+    });
     it("only selects the native multipart edit contract", () => {
         const config = { apiFormat: "openai", model: "image-fixture", advancedConfig: { protocol: "openai", editPath: "/images/edits", supportsReferenceImage: true } } as const;
         expect(supportsPracticeMaskEdit(config)).toBe(true);
