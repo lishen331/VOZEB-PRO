@@ -218,7 +218,7 @@
 | POST | `/api/auth/email-code` | 混合 | [route.ts](web/src/app/api/auth/email-code/route.ts) | [store](web/src/lib/auth/store.ts)<br>[smtp](web/src/lib/mail/smtp.ts) | PostgreSQL、SMTP、限流 | 认证 / 邮件验证码：提交/执行 |
 | POST | `/api/auth/login` | 公开 | [route.ts](web/src/app/api/auth/login/route.ts) | [admin-mfa-service](web/src/lib/server/admin-mfa-service.ts)<br>[store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 登录：提交/执行 |
 | GET | `/api/auth/login-events` | 用户 | [route.ts](web/src/app/api/auth/login-events/route.ts) | [session](web/src/lib/auth/session.ts)<br>[audit-log-store](web/src/lib/server/audit-log-store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 登录事件：查询 |
-| POST | `/api/auth/logout` | 公开 | [route.ts](web/src/app/api/auth/logout/route.ts) | [session](web/src/lib/auth/session.ts)<br>[audit-log-store](web/src/lib/server/audit-log-store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 退出登录：提交/执行 |
+| POST | `/api/auth/logout` | 公开 | [route.ts](web/src/app/api/auth/logout/route.ts) | [oac-logout](web/src/lib/server/oac-logout.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 退出登录：提交/执行 |
 | DELETE, PATCH, POST | `/api/auth/mfa` | 用户 | [route.ts](web/src/app/api/auth/mfa/route.ts) | [admin-mfa-service](web/src/lib/server/admin-mfa-service.ts)<br>[store](web/src/lib/auth/store.ts)<br>[store-types](web/src/lib/auth/store-types.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 多因素认证：更新、删除、提交/执行 |
 | PATCH | `/api/auth/password` | 用户 | [route.ts](web/src/app/api/auth/password/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 密码：更新 |
 | POST | `/api/auth/password/reset` | 公开 | [route.ts](web/src/app/api/auth/password/reset/route.ts) | [store](web/src/lib/auth/store.ts) | PostgreSQL、Session Cookie、审计 | 认证 / 密码 / 重置：提交/执行 |
