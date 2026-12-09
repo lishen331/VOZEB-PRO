@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
-import { closedImagePoints, closedVideoPoints } from "@/lib/closed-model-pricing";
-import { imageTaskPointMultiplier, imageResolutionBillingKey } from "@/lib/image-generation-params";
+import { closedVideoPoints, quoteClosedImagePoints } from "@/lib/closed-model-pricing";
+import { imageTaskPointMultiplier } from "@/lib/image-generation-params";
 import { Sparkles } from "lucide-react";
 
 export function CreditSymbol({ className, ...props }: ComponentProps<"span">) {
@@ -52,12 +52,7 @@ export function requestCreditCost(options: { apiSource?: "system" | "custom"; mo
     if (options.apiSource !== "system") return 0;
     const count = Math.max(1, Math.floor(Math.abs(Number(options.count)) || 1));
     const kind = options.kind || (options.videoQuality !== undefined || options.videoSeconds !== undefined ? "video" : options.quality !== undefined ? "image" : undefined);
-    const exact =
-        kind === "image"
-            ? closedImagePoints(options.model, options.size?.trim().toLowerCase() === "auto" ? "auto" : imageResolutionBillingKey(options), options.quality, count)
-            : kind === "video"
-              ? closedVideoPoints(options.model, options.videoQuality, options.videoSeconds, options.generationPointMultipliers?.videoSeconds?.["-1"])
-              : undefined;
+    const exact = kind === "image" ? quoteClosedImagePoints(options, count) : kind === "video" ? closedVideoPoints(options.model, options.videoQuality, options.videoSeconds, options.generationPointMultipliers?.videoSeconds?.["-1"]) : undefined;
     if (exact !== undefined) return exact === null ? Number.NaN : exact * (kind === "video" ? count : 1);
     const parameterMultiplier = generationParameterMultiplier(options);
     const cost = modelCreditCost(options.modelPointCosts || options.modelCosts, options.model) * count * parameterMultiplier;

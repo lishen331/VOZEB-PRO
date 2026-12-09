@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.8.70
+
+- [积分] 兔子 Midjourney Imagine 按 35 积分/任务计费；WCAPIS Nano Banana 2 按实际提交的分辨率和画质分档计费。
+- [发布] 正式镜像按不可变摘要经生产部署入口上线；复用现有 Compose 运行配置。
 - [生图] 兔子 Midjourney 新增普通参考图，保留文生图、原任务查询与最终图片交付。
 
 ## v0.8.65
