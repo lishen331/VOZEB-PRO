@@ -433,7 +433,7 @@ describe("practice canvas model pool", () => {
         expect(resolvePracticeGenerationCandidates(settings, "image", "gamaimage", { executionProfile: "production" })).toEqual([]);
     });
 
-    it("admits all four reference-guided models for local edit, but not unverified custom outpainting", () => {
+    it("admits all four reference-guided models, requiring an explicit size template for outpainting", () => {
         const models = ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"];
         const channels = models.map((model) => {
             const channel = poolChannel({ id: model.toLowerCase(), models: [model] });
@@ -461,9 +461,21 @@ describe("practice canvas model pool", () => {
         ).toEqual([...models].sort());
         expect(candidates("local-edit").map((item) => item.channelId)).not.toContain("unrelated");
         expect(candidates("ai-outpainting")).toEqual([]);
+        const sized = channels.map((channel) => {
+            const advanced = channel.advancedConfig!;
+            return { ...channel, advancedConfig: { ...advanced, editRequestTemplate: JSON.stringify({ ...JSON.parse(advanced.editRequestTemplate || advanced.requestTemplate || "{}"), size: "{{size_star}}" }) } };
+        });
+        const outpaintingScope = { ...settings, systemChannels: [...sized, unrelated] };
+        expect(
+            candidates("ai-outpainting", outpaintingScope)
+                .map((item) => item.upstreamModel)
+                .sort(),
+        ).toEqual([...models].sort());
+
         const disabled = candidates("local-edit")[0].logicalModelId;
-        const configured = { ...settings, practiceModelPool: { pools: { image: { [disabled]: false } } } };
+        const configured = { ...outpaintingScope, practiceModelPool: { pools: { image: { [disabled]: false } } } };
         expect(candidates("local-edit", configured).map((item) => item.logicalModelId)).not.toContain(disabled);
+        expect(candidates("ai-outpainting", configured).map((item) => item.logicalModelId)).not.toContain(disabled);
     });
 
     it("filters standalone practice pool candidates by operation and never borrows a workflow channel", () => {

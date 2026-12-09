@@ -1,6 +1,6 @@
 import { outpaintingGeometry } from "@/lib/practice-outpainting";
 import { composeOutpainting } from "./practice-outpainting-service";
-import { supportsPracticeReferenceLocalEdit } from "./practice-image-capabilities";
+import { supportsPracticeReferenceLocalEdit, supportsPracticeReferenceOutpainting } from "./practice-image-capabilities";
 import { composePracticeLocalEdit } from "./practice-local-edit-service";
 import { readImageResultMedia } from "./image-result-media-reader";
 import { recordMediaTaskEvent } from "./media-task-trace";
@@ -33,7 +33,7 @@ export async function prepareImageTaskResults(task: ImageTask, result: ImageTask
         const geometry = outpaintingGeometry(width, height, selection);
         if (!geometry) throw new Error("扩图范围无效");
         const original = await imageReferenceToDataUrl({ url: sourceUrl, dataUrl: "", type: "image" }, "original.png", origin, authContext);
-        safeResults = [{ dataUrl: await composeOutpainting(original, safeResults[0].dataUrl, geometry) }];
+        safeResults = [{ dataUrl: await composeOutpainting(original, safeResults[0].dataUrl, geometry, supportsPracticeReferenceOutpainting(task.config)) }];
     } else if (task.executionProfile === "open-source-practice" && task.kind === "edit" && task.practiceImageTool === "local-edit" && supportsPracticeReferenceLocalEdit(task.config)) {
         if (task.references.length !== 1 || !task.mask) throw new Error("局部修改需要一张原图和一个蒙版");
         const [source, mask] = await Promise.all([imageReferenceToDataUrl(task.references[0], "source.png", origin, authContext), imageReferenceToDataUrl(task.mask, "mask.png", origin, authContext)]);
