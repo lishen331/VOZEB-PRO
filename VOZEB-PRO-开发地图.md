@@ -297,7 +297,7 @@ Schema 初始化在 [schema.ts](web/src/lib/server/database/schema.ts)、[schema
 
 ### 画布本机视频处理
 
-- 从已保存的视频节点拉线选择超分或补帧。站点级任务运行时通过 Web Locks 串行使用浏览器显卡，独立 Worker 用 WebCodecs 与 WebGPU 处理，使用 OPFS 保存片段和断点。刷新后由同账号、同浏览器恢复本地断点。
+- 选中已保存的视频节点后，从节点上方工具栏打开视频超分或补帧。确认参数后，画布在原视频右侧空位创建结果节点并自动连线。站点级任务运行时通过 Web Locks 串行使用浏览器显卡，独立 Worker 用 WebCodecs 与 WebGPU 处理，使用 OPFS 保存片段和断点。刷新后由同账号、同浏览器恢复本地断点。
 - 结果分片经过有登录态的 Canvas Video Job Service 写入配置的 S3 兼容存储。画布只记录稳定站内媒体 URL，对象存储应配置未完成分片的生命周期清理。正在处理的任务在关掉浏览器后等待重开。
 
 ### 短剧实验室 Phase 3 边界

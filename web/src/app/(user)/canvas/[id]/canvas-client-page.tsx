@@ -32,12 +32,13 @@ import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
 
 const CanvasAssistantPanel = dynamic(() => import("../components/canvas-assistant-panel").then((mod) => mod.CanvasAssistantPanel), { ssr: false });
-import { CanvasRefreshShell, ConnectionCreateMenu, NodeCreateMenu, createCanvasNode, type PendingConnectionCreate } from "./canvas-page-elements";
+import { CanvasRefreshShell, ConnectionCreateMenu, NodeCreateMenu, createCanvasNode } from "./canvas-page-elements";
 import { getInputSummary, isHiddenBatchChild } from "./canvas-page-utils";
 import { CANVAS_GROUP_MIN_MEMBERS, canvasGroupCandidates, isHiddenCanvasGroupMember } from "../utils/canvas-storyboard-group";
 import { CANVAS_CONTAINER_MIN_MEMBERS } from "../utils/canvas-container-group";
 import type { CanvasPanelPlacement } from "../utils/canvas-panel-placement";
 import { resizeProcessedVideoNode } from "../utils/canvas-node-size";
+import { findFreeNodePosition } from "../utils/canvas-agent-ops";
 
 export default function CanvasPage() {
     const [mounted, setMounted] = useState(false);
@@ -59,7 +60,7 @@ const EMPTY_MENTION_REFERENCES: CanvasResourceReference[] = [];
 
 export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "open-source-practice" } = {}) {
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
-    const [videoDialog, setVideoDialog] = useState<{ id: string; operation: CanvasVideoOperation; source: CanvasNodeData; pending: PendingConnectionCreate } | null>(null);
+    const [videoDialog, setVideoDialog] = useState<{ id: string; operation: CanvasVideoOperation; sourceNodeId: string; sourceUrl: string } | null>(null);
     const [interactionMode, setInteractionMode] = useState<CanvasInteractionMode>("pan");
     const controller = useCanvasPageController(executionProfile);
     const practiceModels = controller.practiceModels;
@@ -493,10 +494,13 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
 
     const startVideoProcessing = async (preset: CanvasVideoPreset) => {
         if (!videoDialog) return;
-        const { id, source, pending, operation } = videoDialog;
-        const job: CanvasVideoJob = { id, sourceNodeId: source.id, operation, preset };
-        const base = createCanvasNode(CanvasNodeType.Video, pending.position, { videoProcessing: job, status: "idle" });
-        const node = { ...base, id, title: operation === "interpolate" ? "补帧 · 60 fps" : `超分 · ${preset.toUpperCase()}` };
+        const { id, sourceNodeId, sourceUrl, operation } = videoDialog;
+        const source = nodesRef.current.find((node) => node.id === sourceNodeId);
+        if (source?.type !== CanvasNodeType.Video || source.metadata?.content !== sourceUrl) throw new Error("源视频已变更，请重新选择");
+        const job: CanvasVideoJob = { id, sourceNodeId, operation, preset };
+        const base = createCanvasNode(CanvasNodeType.Video, source.position, { videoProcessing: job, status: "idle" });
+        const position = findFreeNodePosition(nodesRef.current, { x: source.position.x + source.width + 36, y: source.position.y }, base.width, base.height);
+        const node = { ...base, id, position, title: operation === "interpolate" ? "补帧 · 60 fps" : `超分 · ${preset.toUpperCase()}` };
         const nextNodes = nodesRef.current.some((node) => node.id === id)
             ? nodesRef.current.map((existing) => (existing.id === id ? { ...existing, title: node.title, metadata: { ...existing.metadata, videoProcessing: job } } : existing))
             : [...nodesRef.current, node];
@@ -515,7 +519,6 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
         setSelectedConnectionId(null);
         setVideoDialog(null);
     };
-    const videoSource = pendingConnectionCreate?.connection.handleType === "source" ? nodes.find((node) => node.id === pendingConnectionCreate.connection.nodeId && node.type === CanvasNodeType.Video && node.metadata?.content) : undefined;
 
     const renderCanvasNode = useCallback(
         (contentNode: CanvasNodeData, visible = true) =>
@@ -565,7 +568,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
     if (!projectLoaded) return <CanvasRefreshShell />;
     return (
         <main className="flex h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden" style={{ background: theme.canvas.backdrop, color: theme.node.text }}>
-            {videoDialog ? <CanvasVideoProcessingDialog operation={videoDialog.operation} source={videoDialog.source.metadata?.content || ""} onClose={() => setVideoDialog(null)} onStart={startVideoProcessing} /> : null}
+            {videoDialog ? <CanvasVideoProcessingDialog operation={videoDialog.operation} source={videoDialog.sourceUrl} onClose={() => setVideoDialog(null)} onStart={startVideoProcessing} /> : null}
             <CanvasAssetsPanel
                 open={assetPickerOpen}
                 projectId={projectId}
@@ -688,21 +691,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
                     }}
                     overlay={
                         <>
-                            {pendingConnectionCreate ? (
-                                <ConnectionCreateMenu
-                                    pending={pendingConnectionCreate}
-                                    onCreate={(type) => createConnectedNode(type, pendingConnectionCreate)}
-                                    onClose={cancelPendingConnectionCreate}
-                                    onProcessVideo={
-                                        videoSource
-                                            ? (operation) => {
-                                                  setVideoDialog({ id: `video-${crypto.randomUUID()}`, operation, source: videoSource, pending: pendingConnectionCreate });
-                                                  cancelPendingConnectionCreate();
-                                              }
-                                            : undefined
-                                    }
-                                />
-                            ) : null}
+                            {pendingConnectionCreate ? <ConnectionCreateMenu pending={pendingConnectionCreate} onCreate={(type) => createConnectedNode(type, pendingConnectionCreate)} onClose={cancelPendingConnectionCreate} /> : null}
                             {nodeCreatePosition ? (
                                 <NodeCreateMenu
                                     position={nodeCreatePosition}
@@ -733,6 +722,9 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
                     onGenerateImage={generateImageFromTextNode}
                     onUpload={(node) => handleUploadRequest(node.id)}
                     onDownload={downloadNodeImage}
+                    onProcessVideo={(node, operation) => {
+                        if (node.metadata?.content) setVideoDialog({ id: `video-${crypto.randomUUID()}`, operation, sourceNodeId: node.id, sourceUrl: node.metadata.content });
+                    }}
                     onSaveAsset={(node) => void saveNodeAsset(node).catch((error) => message.error(error instanceof Error ? error.message : "素材保存失败"))}
                     onMaskEdit={(node) => setMaskEditNodeId(node.id)}
                     onCrop={(node) => setCropNodeId(node.id)}
