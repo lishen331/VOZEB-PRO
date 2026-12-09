@@ -40,13 +40,15 @@ export function GammaAppSidebar({ collapsed, onToggle, featureModules, menuPermi
     const user = useUserStore((state) => state.user);
     const sessionReady = usePublicSessionStore((state) => state.ready);
     const sessionFeatureModules = usePublicSessionStore((state) => state.payload?.settings?.featureModules);
+    // oac（无限画布 3.0）入口由服务端按环境变量下发，这里直接读全局会话，不再层层透传
+    const oacCanvasHref = usePublicSessionStore((state) => state.payload?.oacCanvasHref);
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const [loggingOut, setLoggingOut] = useState(false);
 
     // 后台改了模块开关后，会话里的设置比服务端首屏传入的更新
     const modules = sessionFeatureModules || featureModules;
-    const items = workspaceNavItems({ schoolContext, featureModules: modules, menuPermissions });
+    const items = workspaceNavItems({ schoolContext, featureModules: modules, menuPermissions, oacCanvasHref });
     const activeKey = workspaceNavActiveKey(pathname, items);
     // 工作空间只在登录后渲染，用户已由服务端水合时不必等会话接口
     const ready = sessionReady || Boolean(user);

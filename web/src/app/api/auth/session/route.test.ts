@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
     getAuthSettings: vi.fn(),
@@ -124,5 +124,37 @@ describe("public session route before installation", () => {
         expect(mocks.serializePublicSettings).not.toHaveBeenCalled();
         expect(mocks.getInstallStatus).toHaveBeenCalledTimes(1);
         expect(mocks.getAuthSettings).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("oac 无限画布 3.0 入口", () => {
+    const OAC_HREF = "https://www.test.gammablue-x.com/api/auth/entry?target=%2Fcanvas";
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getCurrentUser.mockResolvedValue(null);
+        mocks.getInstallStatus.mockResolvedValue({ ready: true, firstAdminRequired: false, database: { configured: true, healthy: true, schemaReady: true } });
+        mocks.getAuthSettings.mockResolvedValue({ site: { title: "站点" } });
+        mocks.serializePublicIdentitySettings.mockReturnValue({ site: { title: "站点" }, featureModules: {} });
+    });
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("hands the anonymous sidebar the oac entry built from the environment", async () => {
+        vi.stubEnv("VOZEB_PRO_OAC_CANVAS_URL", "https://www.test.gammablue-x.com/canvas");
+        expect((await (await GET()).json()).oacCanvasHref).toBe(OAC_HREF);
+    });
+
+    it("hands the signed-in sidebar the same entry", async () => {
+        vi.stubEnv("VOZEB_PRO_OAC_CANVAS_URL", "https://www.test.gammablue-x.com/canvas");
+        const user = { id: "user-one", role: "user" };
+        mocks.getCurrentUser.mockResolvedValue(user);
+        mocks.serializeCurrentUser.mockReturnValue(user);
+        expect((await (await GET()).json()).oacCanvasHref).toBe(OAC_HREF);
+    });
+
+    it("omits the entry when the deployment has no oac url", async () => {
+        vi.stubEnv("VOZEB_PRO_OAC_CANVAS_URL", "");
+        expect(await (await GET()).json()).not.toHaveProperty("oacCanvasHref");
     });
 });

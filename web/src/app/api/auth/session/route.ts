@@ -4,10 +4,14 @@ import { canvasVideo1080pAccount } from "@/lib/canvas-ui-features";
 import { DEFAULT_SITE_SETTINGS, getAuthSettings } from "@/lib/auth/store";
 import { getCurrentUser, serializeCurrentUser, serializePublicIdentitySettings } from "@/lib/auth/session";
 import { getInstallStatus } from "@/lib/server/install-status";
+import { oacCanvasEntryHref } from "@/lib/server/oac-entry";
 
 export const runtime = "nodejs";
 
 export async function GET() {
+    // oac（无限画布 3.0）入口是公开地址，登录前后都要下发，侧栏才能稳定显示
+    const oacCanvasHref = oacCanvasEntryHref();
+    const oacPayload = oacCanvasHref ? { oacCanvasHref } : {};
     let user = null;
     try {
         user = await getCurrentUser();
@@ -30,6 +34,7 @@ export async function GET() {
                     user: serializeCurrentUser(user),
                     settings: serializePublicIdentitySettings(settings),
                     ...(canvasVideo1080p ? { canvasVideo1080p: true } : {}),
+                    ...oacPayload,
                     install: { ready: true, firstAdminRequired: false, database: { healthy: true, schemaReady: true } },
                 },
                 { headers: { "Cache-Control": "private, no-store" } },
@@ -41,7 +46,7 @@ export async function GET() {
 
     const install = await getInstallStatus();
     if (!install.database.healthy || !install.database.schemaReady) {
-        return NextResponse.json({ user: null, settings: { site: DEFAULT_SITE_SETTINGS }, install });
+        return NextResponse.json({ user: null, settings: { site: DEFAULT_SITE_SETTINGS }, install, ...oacPayload });
     }
 
     const settings = await getAuthSettings();
@@ -52,5 +57,6 @@ export async function GET() {
         user: null,
         settings: serializePublicIdentitySettings(settings),
         install,
+        ...oacPayload,
     });
 }

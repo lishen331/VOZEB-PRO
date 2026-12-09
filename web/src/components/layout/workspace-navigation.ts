@@ -21,6 +21,10 @@ export type WorkspaceNavItem = {
     icon: GammaNavIconName;
     href: string;
     group: WorkspaceNavGroup;
+    /** 文字右侧的小角标，例如「无限画布 3.0」的 3.0 */
+    badge?: string;
+    /** 站外入口：新标签页打开，不走 Next 路由 */
+    external?: boolean;
 };
 
 type Entry = { slug: string; label: string; icon: GammaNavIconName; group: WorkspaceNavGroup };
@@ -53,9 +57,11 @@ export type WorkspaceNavOptions = {
     featureModules?: FeatureModuleSettings;
     /** 未登录时不传：按全部菜单权限展示，点进去再登录 */
     menuPermissions?: readonly UserNavigationMenuPermission[];
+    /** oac（无限画布 3.0）的登录入口；未配置时侧栏不出现这个入口 */
+    oacCanvasHref?: string | null;
 };
 
-export function workspaceNavItems({ schoolContext = null, featureModules, menuPermissions }: WorkspaceNavOptions = {}): WorkspaceNavItem[] {
+export function workspaceNavItems({ schoolContext = null, featureModules, menuPermissions, oacCanvasHref }: WorkspaceNavOptions = {}): WorkspaceNavItem[] {
     const allowed = new Set<string>(navigationToolsForContext(schoolContext, { featureModules, menuPermissions }).map((tool) => tool.slug));
     const visible = ENTRIES.filter((entry) => (entry.slug === "prompts" ? allowed.has("my-prompts") || allowed.has("prompts") : allowed.has(entry.slug))).map<WorkspaceNavItem>((entry) => ({
         key: entry.slug,
@@ -64,6 +70,14 @@ export function workspaceNavItems({ schoolContext = null, featureModules, menuPe
         href: `/${entry.slug}`,
         group: entry.group,
     }));
+    // 无限画布 3.0 是另一套系统（oac），不参与模块开关和菜单权限：只要部署配了地址就给入口。
+    if (oacCanvasHref) {
+        const entry: WorkspaceNavItem = { key: "canvas-3", label: "无限画布", badge: "3.0", icon: "canvas", href: oacCanvasHref, group: "create", external: true };
+        // 紧跟在无限画布后面；后台关掉无限画布时退到创作组末尾，不要孤零零落到资产组之后
+        let insertAt = visible.findIndex((item) => item.key === "canvas") + 1;
+        if (insertAt === 0) insertAt = visible.reduce((last, item, index) => (item.group === "create" ? index + 1 : last), 0);
+        visible.splice(insertAt, 0, entry);
+    }
     const hasSchool = visible.some((item) => item.group === "school");
     // 没有学校入口时，首页并入创作组，免得顶上孤零零一条分隔线
     const home: WorkspaceNavItem = { key: "home", label: "首页", icon: "home", href: "/", group: hasSchool ? "home" : "create" };
