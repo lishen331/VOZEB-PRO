@@ -171,7 +171,8 @@ export async function prepareImageTaskAutomaticRetry(task: ImageTask, error: str
         billingReceiptId: current.billing?.billingReceiptId,
     });
     await refundImageCandidate(current);
-    const nextConfig = current.candidateConfigs?.[0] || current.config;
+    const preserveSelectedModel = current.executionProfile === "open-source-practice" && (current.practiceImageTool === "local-edit" || current.practiceImageTool === "ai-outpainting");
+    const nextConfig = preserveSelectedModel ? current.config : current.candidateConfigs?.[0] || current.config;
     return updateImageTask(current.id, {
         config: nextConfig,
         candidateConfigs: [],
