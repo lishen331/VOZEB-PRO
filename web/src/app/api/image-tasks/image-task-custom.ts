@@ -9,8 +9,10 @@ import { buildYumengImageRequest, resolveYumengImageResolution } from "@/lib/yum
 import { buildRunningHubWorkflowPayload, workflowConfigForTask, workflowTimeoutMs } from "@/lib/server/runninghub-workflow-runtime";
 
 import { buildImageTaskPrompt } from "@/lib/image-reference-prompt";
-import { supportsPracticeReferenceLocalEdit } from "@/lib/server/practice-image-capabilities";
+import { supportsPracticeReferenceLocalEdit, supportsPracticeReferenceOutpainting } from "@/lib/server/practice-image-capabilities";
 import { preparePracticeLocalEditGuide } from "@/lib/server/practice-local-edit-service";
+import { outpaintingGeometry } from "@/lib/practice-outpainting";
+import { prepareReferenceOutpainting } from "@/lib/server/practice-outpainting-service";
 
 import { buildModelBayImageTaskRequest, buildTuziImageTaskFormData, buildTuziImageTaskJsonRequest, isAsyncImageTaskProtocol, type AsyncImageTaskProtocol } from "./image-task-async-request";
 import { publicImageReferenceRequestUrl } from "./image-task-reference-urls";
@@ -105,13 +107,21 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
         return parseDeclarativeSubmission(task, response, url, cookie, singleStep);
     }
     const guided = task.executionProfile === "open-source-practice" && task.kind === "edit" && task.practiceImageTool === "local-edit" && supportsPracticeReferenceLocalEdit(config);
-    const size = resolveDeclarativeImageSize(config) || (guided && /^minimax-h3-image/i.test(config.model) ? "auto" : "");
+    const outpainting =
+        task.executionProfile === "open-source-practice" && task.kind === "edit" && task.practiceImageTool === "ai-outpainting" && task.practiceOutpainting && supportsPracticeReferenceOutpainting(config) ? task.practiceOutpainting : undefined;
+    const geometry = outpainting ? outpaintingGeometry(outpainting.width, outpainting.height, outpainting.selection) : null;
+    if (outpainting && (!geometry || task.references.length !== 1 || !task.mask)) throw new GenerationSubmissionSafeFailure("扩图需要有效的画布和蒙版");
+    const size = (geometry ? `${geometry.width}x${geometry.height}` : resolveDeclarativeImageSize(config)) || (guided && /^minimax-h3-image/i.test(config.model) ? "auto" : "");
     if (isAsyncImageTaskProtocol(advanced.protocol)) return runAsyncImageTask(task, advanced.protocol, size, origin, publicOrigin, cookie, singleStep);
     const [width, height] = /^\d+x\d+$/.test(size) ? size.split("x").map(Number) : [undefined, undefined];
     const context = { ownerUserId: task.userId, taskId: task.id };
     const inlineReferences = advanced.protocol === "stable-diffusion" || /\bbase64\b|data:image|\binline\b/i.test(advanced.referenceRule || "");
     let references = task.references;
-    if (guided) {
+    if (geometry) {
+        const canvas = await imageReferenceToDataUrl(references[0], "canvas.png", origin, cookie);
+        const { image, guide } = await prepareReferenceOutpainting(canvas, geometry);
+        references = [{ dataUrl: image }, { dataUrl: guide }];
+    } else if (guided) {
         if (references.length !== 1 || !task.mask) throw new GenerationSubmissionSafeFailure("局部修改需要一张原图和一个蒙版");
         const [source, mask] = await Promise.all([imageReferenceToDataUrl(references[0], "source.png", origin, cookie), imageReferenceToDataUrl(task.mask, "mask.png", origin, cookie)]);
         const guide = await preparePracticeLocalEditGuide(source, mask);
@@ -127,7 +137,11 @@ export async function runCustomImageTask(task: ImageTask, origin: string, public
     //（无参考图时上游会报 content list cannot be empty）；千问 `size` 还只认 `<宽>*<高>`。
     // 三个都按渠道配置的模板取用，未使用的渠道无副作用。
     const instruction = task.upstreamPrompt || withSystemPrompt(config, withImageOutputInstructions(config, task.prompt));
-    const prompt = guided ? `第一张图是待编辑原图，第二张图是位置引导，不是输出内容。只修改第二张图白色区域对应的内容；保留黑色区域对应的原图以及原图构图、宽高比。\n${instruction}` : instruction;
+    const prompt = geometry
+        ? `第一张图是已排好位置的扩图画布，第二张图是同尺寸黑白引导图，不是成品。将第一张图中白色引导对应的洋红占位全部替换为自然延续的场景。保持黑色引导对应的原图范围、位置和比例。不保留占位色，不绘制引导图。\n${instruction}`
+        : guided
+          ? `第一张图是待编辑原图，第二张图是位置引导，不是输出内容。只修改第二张图白色区域对应的内容；保留黑色区域对应的原图以及原图构图、宽高比。\n${instruction}`
+          : instruction;
     const imageObjects = images.map((imageUrl) => ({ image_url: imageUrl }));
     const contentParts = [...images.map((imageUrl) => ({ image: imageUrl })), { text: prompt }];
     const values = {

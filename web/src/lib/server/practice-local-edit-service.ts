@@ -41,12 +41,16 @@ export async function preparePracticeLocalEditGuide(source: string, mask: string
     return pngUrl(pixels, width, height);
 }
 
+export function samePracticeImageRatio(width: number, height: number, otherWidth?: number, otherHeight?: number) {
+    return Boolean(otherWidth && otherHeight && Math.abs(otherWidth * height - otherHeight * width) <= Math.max(Math.min(width, height), Math.min(otherWidth, otherHeight)) / 2);
+}
+
 export async function composePracticeLocalEdit(source: string, mask: string, generated: string) {
     const { image, width, height, pixels } = await readSelection(source, mask);
     const output = openImage(generated);
     const { autoOrient: dimensions } = await output.metadata();
-    // Allow integer raster rounding while rejecting a different layout that would move the edit under the mask.
-    if (!dimensions.width || !dimensions.height || Math.abs(dimensions.width * height - dimensions.height * width) > Math.min(width, height) / 2) throw new Error("模型返回的图片比例与原图不一致");
+    // Either raster can be rounded: a small source may already be the rounded version of the output ratio.
+    if (!samePracticeImageRatio(width, height, dimensions.width, dimensions.height)) throw new Error("模型返回的图片比例与原图不一致");
     const [original, edited] = await Promise.all([rgba(image.rotate()), rgba(output.rotate().resize(width, height, { fit: "fill" }))]);
     for (let offset = 0; offset < pixels.length; offset += 4) {
         if (pixels[offset + 3] !== 0) original.data.copy(edited.data, offset, offset, offset + 4);
