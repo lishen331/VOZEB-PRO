@@ -52,10 +52,12 @@ interface GammaSidebarRowProps {
     href?: string;
     trailing?: ReactNode;
     layoutId?: string;
+    /** 站外入口：新标签页打开，不用 Next 的客户端路由 */
+    external?: boolean;
 }
 
 /** 侧栏里的一行：展开时图标 + 文字横排，收起时只剩图标，hover 出浮动提示 */
-export function GammaSidebarRow({ collapsed, icon, label, active = false, onClick, href, trailing, layoutId }: GammaSidebarRowProps) {
+export function GammaSidebarRow({ collapsed, icon, label, active = false, onClick, href, trailing, layoutId, external = false }: GammaSidebarRowProps) {
     const reduce = useReducedMotion();
     const className = cn(
         "group relative flex w-full rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gm-accent)]",
@@ -74,6 +76,13 @@ export function GammaSidebarRow({ collapsed, icon, label, active = false, onClic
             {collapsed || !trailing ? null : <span className="relative shrink-0">{trailing}</span>}
         </>
     );
+    if (href && external) {
+        return (
+            <a href={href} target="_blank" rel="noopener noreferrer" aria-label={collapsed ? label : undefined} className={className}>
+                {body}
+            </a>
+        );
+    }
     if (href) {
         return (
             // prefetch：侧栏是主要入口。进入页面时就把各目标的 RSC 预取回来，
@@ -88,6 +97,11 @@ export function GammaSidebarRow({ collapsed, icon, label, active = false, onClic
             {body}
         </button>
     );
+}
+
+/** 侧栏文字右侧的小角标，例如「无限画布 3.0」的 3.0 */
+function SidebarBadge({ children }: { children: ReactNode }) {
+    return <span className="rounded-full bg-[var(--gm-accent-soft)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--gm-accent)] ring-1 ring-[var(--gm-accent-ring)]">{children}</span>;
 }
 
 /**
@@ -156,6 +170,8 @@ export function GammaSidebar({ items, activeKey, collapsed, onToggle, onSelect, 
                                 active={active}
                                 label={item.label}
                                 href={item.href}
+                                external={item.external}
+                                trailing={item.badge ? <SidebarBadge>{item.badge}</SidebarBadge> : undefined}
                                 onClick={item.href ? undefined : () => onSelect?.(item.key)}
                                 icon={<GammaNavIcon name={item.icon} active={active} size={20} />}
                                 layoutId="gm-sidebar-active"

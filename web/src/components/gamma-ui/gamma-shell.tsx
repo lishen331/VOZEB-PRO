@@ -16,6 +16,10 @@ export interface GammaRailItem {
     icon: GammaNavIconName;
     href?: string;
     group: string;
+    /** 文字右侧的小角标，例如「无限画布 3.0」的 3.0 */
+    badge?: string;
+    /** 站外入口：新标签页打开 */
+    external?: boolean;
 }
 
 const RAIL_WIDTH = { collapsed: 76, expanded: 208 } as const;

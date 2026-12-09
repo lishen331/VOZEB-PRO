@@ -12,6 +12,7 @@ import { getUserNavigationMenuPermissions } from "@/lib/server/user-navigation-p
 import { getAuthenticatedPageAccess } from "@/lib/server/page-access";
 import { isUserNavigationPathAllowed } from "@/lib/feature-modules";
 import { getFreshAuthSettings } from "@/lib/auth/store";
+import { publicCanvasFeatureModules } from "@/lib/canvas-ui-features";
 import { loginHref } from "@/lib/login-navigation";
 
 export const metadata: Metadata = {
@@ -61,7 +62,7 @@ export default async function UserLayout({ children }: { children: ReactNode }) 
             }}
         >
             <SchoolContextHydrator context={schoolContext}>
-                <AppWorkspaceShell featureModules={featureModules} menuPermissions={menuPermissions}>
+                <AppWorkspaceShell featureModules={publicCanvasFeatureModules(featureModules)} menuPermissions={menuPermissions}>
                     {children}
                 </AppWorkspaceShell>
             </SchoolContextHydrator>

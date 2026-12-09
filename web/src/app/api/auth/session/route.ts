@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 
+import { canvasVideo1080pAccount } from "@/lib/canvas-ui-features";
 import { DEFAULT_SITE_SETTINGS, getAuthSettings } from "@/lib/auth/store";
 import { getCurrentUser, serializeCurrentUser, serializePublicIdentitySettings } from "@/lib/auth/session";
 import { getInstallStatus } from "@/lib/server/install-status";
+import { oacCanvasEntryHref } from "@/lib/server/oac-entry";
 
 export const runtime = "nodejs";
 
 export async function GET() {
+    // oac（无限画布 3.0）入口是公开地址，登录前后都要下发，侧栏才能稳定显示
+    const oacCanvasHref = oacCanvasEntryHref();
+    const oacPayload = oacCanvasHref ? { oacCanvasHref } : {};
     let user = null;
     try {
         user = await getCurrentUser();
@@ -22,11 +27,18 @@ export async function GET() {
             // use-config-store 看到的 settings 视图不变。
             // 这是本轮瘦身的主要收益来源：压测里 437KB 几乎全是目录侧，而
             // points.ts 在每次生成后都会重拉一次本接口。见实施文档步骤 5。
-            return NextResponse.json({
-                user: serializeCurrentUser(user),
-                settings: serializePublicIdentitySettings(settings),
-                install: { ready: true, firstAdminRequired: false, database: { healthy: true, schemaReady: true } },
-            });
+            const grantedAccount = canvasVideo1080pAccount(settings.featureModules || {});
+            const canvasVideo1080p = grantedAccount !== "" && user.accountId === grantedAccount;
+            return NextResponse.json(
+                {
+                    user: serializeCurrentUser(user),
+                    settings: serializePublicIdentitySettings(settings),
+                    ...(canvasVideo1080p ? { canvasVideo1080p: true } : {}),
+                    ...oacPayload,
+                    install: { ready: true, firstAdminRequired: false, database: { healthy: true, schemaReady: true } },
+                },
+                { headers: { "Cache-Control": "private, no-store" } },
+            );
         } catch {
             user = null;
         }
@@ -34,7 +46,7 @@ export async function GET() {
 
     const install = await getInstallStatus();
     if (!install.database.healthy || !install.database.schemaReady) {
-        return NextResponse.json({ user: null, settings: { site: DEFAULT_SITE_SETTINGS }, install });
+        return NextResponse.json({ user: null, settings: { site: DEFAULT_SITE_SETTINGS }, install, ...oacPayload });
     }
 
     const settings = await getAuthSettings();
@@ -45,5 +57,6 @@ export async function GET() {
         user: null,
         settings: serializePublicIdentitySettings(settings),
         install,
+        ...oacPayload,
     });
 }

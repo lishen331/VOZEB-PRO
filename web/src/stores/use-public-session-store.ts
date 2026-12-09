@@ -32,6 +32,9 @@ export type PublicSiteSettings = {
 
 type PublicSessionPayload = {
     user?: LocalUser | null;
+    canvasVideo1080p?: boolean;
+    /** oac（无限画布 3.0）的登录入口地址，服务端按环境变量下发；未配置时不出现 */
+    oacCanvasHref?: string;
     install?: { firstAdminRequired?: boolean; database?: { healthy?: boolean } };
     settings?: PublicSystemSettings & { site?: PublicSiteSettings };
 };

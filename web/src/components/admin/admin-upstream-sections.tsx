@@ -1,7 +1,7 @@
 "use client";
 
 import { AdminCanvasFeatureControls } from "./admin-canvas-feature-controls";
-import type { CanvasUiFeatureId } from "@/lib/canvas-ui-features";
+import { setCanvasVideo1080pAccount, type CanvasUiFeatureId } from "@/lib/canvas-ui-features";
 import { Panel, PanelHeader } from "@/components/admin/admin-panel";
 import { AgentSkillCreateModal } from "@/components/admin/agent-skill-create-modal";
 import { AdminChannelWorkspace } from "@/components/admin/channels/admin-channel-workspace";
@@ -384,7 +384,14 @@ export function AdminPluginsSection({ controller }: { controller: AdminDashboard
                                 <Switch checked={enabled} loading={settingsLoading} aria-label={`${plugin.name}启用状态`} onClick={() => undefined} onChange={(next) => void toggle(plugin.id, next)} />
                             </div>
                             <p className="mt-3 line-clamp-2 text-sm leading-5 text-[var(--gm-text-2)]">{plugin.description}</p>
-                            {plugin.id === "canvas" ? <AdminCanvasFeatureControls featureModules={settings.featureModules} loading={settingsLoading} onChange={(id, next) => void toggle(id, next)} /> : null}
+                            {plugin.id === "canvas" ? (
+                                <AdminCanvasFeatureControls
+                                    featureModules={settings.featureModules}
+                                    loading={settingsLoading}
+                                    onChange={(id, next) => void toggle(id, next)}
+                                    onSaveVideo1080pAccount={(account) => saveSettings((current) => ({ featureModules: setCanvasVideo1080pAccount(current.featureModules, account) }), "单账号 1080P 设置已保存")}
+                                />
+                            ) : null}
                             <div className="mt-auto flex flex-wrap gap-1.5 pt-4">
                                 {plugin.pathPrefixes.map((path) => (
                                     <Tag key={path}>{path}</Tag>

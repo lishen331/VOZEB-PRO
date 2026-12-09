@@ -1,4 +1,4 @@
-import { CANVAS_UI_FEATURES, DEFAULT_CANVAS_UI_FEATURES } from "./canvas-ui-features";
+import { CANVAS_UI_FEATURES, DEFAULT_CANVAS_UI_FEATURES, canvasVideo1080pAccount, setCanvasVideo1080pAccount } from "./canvas-ui-features";
 import type { SchoolContext } from "@/lib/school-domain";
 import type { LucideIcon } from "lucide-react";
 import { BookMarked, Clapperboard, CircleHelp, Compass, FileText, Film, FlaskConical, GalleryVerticalEnd, GraduationCap, Images, Library, Maximize2, Presentation, School, Sparkles, UserRound } from "lucide-react";
@@ -25,7 +25,7 @@ export const FEATURE_MODULE_IDS = [
 ] as const;
 
 export type FeatureModuleId = (typeof FEATURE_MODULE_IDS)[number];
-export type FeatureModuleSettings = Record<FeatureModuleId, boolean>;
+export type FeatureModuleSettings = Record<FeatureModuleId, boolean> & Record<string, boolean>;
 
 export const DRAMA_LAB_UI_FEATURES = {
     projectEntry: "drama-lab-ui-project-entry",
@@ -132,7 +132,8 @@ export function featureModuleDefinition(id: FeatureModuleId) {
 export function normalizeFeatureModuleSettings(value: unknown): FeatureModuleSettings {
     const input = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
     const modules = Object.fromEntries(FEATURE_MODULE_IDS.map((id) => [id, input[id] !== false])) as FeatureModuleSettings;
-    return { ...DEFAULT_CANVAS_UI_FEATURES, ...input, ...Object.fromEntries(Object.values(CANVAS_UI_FEATURES).map((id) => [id, input[id] === true])), ...modules };
+    const flags = Object.fromEntries(Object.entries(input).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
+    return { ...DEFAULT_CANVAS_UI_FEATURES, ...setCanvasVideo1080pAccount(flags, Number(canvasVideo1080pAccount(flags)) || undefined), ...Object.fromEntries(Object.values(CANVAS_UI_FEATURES).map((id) => [id, input[id] === true])), ...modules };
 }
 
 export function isFeatureModuleEnabled(settings: Pick<{ featureModules: FeatureModuleSettings }, "featureModules">, id: FeatureModuleId) {
