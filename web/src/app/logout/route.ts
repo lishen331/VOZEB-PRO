@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { clearCurrentSession, clearSessionCookie, getCurrentUser } from "@/lib/auth/session";
 import { auditActorFromRequest, safeRecordAuditLog } from "@/lib/server/audit-log-store";
 import { notifyOacLogout } from "@/lib/server/oac-logout";
+import { absoluteSiteUrl } from "@/lib/server/site-metadata";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +18,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
     const currentUser = await getCurrentUser();
     await clearCurrentSession();
-    const response = NextResponse.redirect(new URL("/", request.url));
+    // 容器内 request.url 是 0.0.0.0:3000 这类内部地址，对外地址取站点配置。
+    const response = NextResponse.redirect(absoluteSiteUrl("/"));
     clearSessionCookie(response, request);
     if (currentUser) {
         await safeRecordAuditLog({
