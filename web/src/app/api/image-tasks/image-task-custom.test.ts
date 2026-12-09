@@ -1,4 +1,6 @@
 import sharp from "sharp";
+import { centeredOutpainting, outpaintingGeometry } from "@/lib/practice-outpainting";
+import { prepareOutpainting } from "@/lib/server/practice-outpainting-service";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -326,7 +328,7 @@ describe("declarative image request size", () => {
         });
     });
 
-    it.each(["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"])("submits %s original and black/white guide through the custom channel", async (model) => {
+    it.each(["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"])("submits local edit and 4:3 2K outpainting through the %s custom channel", async (model) => {
         const requests: { path: string; body: string }[] = [];
         const minimax = model.startsWith("MiniMax");
         const resultUrl = "https://fixture.invalid/edited.png";
@@ -395,6 +397,30 @@ describe("declarative image request size", () => {
             expect(minimax ? body.prompt : content[2].text).toContain("白色区域");
             if (minimax) expect(body.size).toBe("auto");
             else expect(body.parameters).not.toHaveProperty("size");
+
+            const selection = { padding: centeredOutpainting(2, 1, "4:3"), ratio: "4:3", resolution: "2k" } as const;
+            const geometry = outpaintingGeometry(2, 1, selection)!;
+            const canvas = await prepareOutpainting(source, geometry);
+            const expanded = {
+                ...task,
+                practiceImageTool: "ai-outpainting",
+                config: { ...task.config, size: "2048x1536", resolution: "2k" },
+                practiceOutpainting: { width: 2, height: 1, selection, sourceUrl: "/api/reference-assets/permanent/source.png" },
+                references: [{ dataUrl: canvas.image }],
+                mask: { dataUrl: canvas.mask },
+            } as ImageTask;
+            await expect(runCustomImageTask(expanded, origin, "https://app.fixture", "", true)).resolves.toMatchObject({ remoteUrl: resultUrl });
+            expect(requests).toHaveLength(2);
+            expect(requests[1].path).toBe(requests[0].path);
+            const expandBody = JSON.parse(requests[1].body);
+            expect(expandBody.model).toBe(model);
+            const expandContent = minimax ? expandBody.images : expandBody.input.messages[0].content;
+            expect(expandContent).toHaveLength(minimax ? 2 : 3);
+            expect(minimax ? expandBody.size : expandBody.parameters.size).toBe(minimax ? "2048x1536" : "2048*1536");
+            expect(minimax ? expandBody.prompt : expandContent[2].text).toContain("洋红占位");
+            const dimensions = async (value: string) => sharp(Buffer.from(value.split(",")[1], "base64")).metadata();
+            expect(await dimensions(expandContent[0][imageKey])).toMatchObject({ width: 2048, height: 1536 });
+            expect(await dimensions(expandContent[1][imageKey])).toMatchObject({ width: 2048, height: 1536 });
         } finally {
             server.close();
             await once(server, "close");

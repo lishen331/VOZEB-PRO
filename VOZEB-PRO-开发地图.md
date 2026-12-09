@@ -1,6 +1,6 @@
 # VOZEB PRO 开发地图
 
-> 基线：2026-12-09，`develop` 分支。当前源码包含 81 个 `page.tsx` 页面入口、463 个 API Route 文件和 152 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
+> 基线：2026-12-10，`develop` 分支。当前源码包含 81 个 `page.tsx` 页面入口、463 个 API Route 文件和 152 张 PostgreSQL 表。接口逐项说明见 [VOZEB-PRO 接口索引](VOZEB-PRO-接口索引.md)，发布操作见 [VOZEB-PRO 更新与部署流程](VOZEB-PRO-更新部署流程.md)。
 
 ## 如何使用这份地图
 
@@ -434,6 +434,8 @@ flowchart LR
 - `/practice/expression-reference` 通过 `GET /api/practice/image-tools?history=expression-reference` 读取当前学校内本人的表情练习快照，复用生成任务保留周期；提交由服务端根据已验证的框选和情绪设置组装业务提示词。
 - `/practice/ai-outpainting` 替换练习首页超分卡片（保留旧超分页面），用 `/api/practice/image-tools` 提交蒙版扩图与查阅本人当前学校的历史；结构化提示词与任务使用同一份指令，扩图成品在图片任务落盘前校验输出尺寸及新增区域是否留空，然后恢复原图区域。
 - `practice-local-edit-learning.tsx` 展示历史、选区与教学提示词；工作台按任务绑定原图、蒙版和成品。查看历史、填回提示词或恢复设置都不会自动发起生成或写入素材库。
+- 局部编辑的 MiniMax H3 / 千问 2.1 参考引导成品允许原图与上游栅格之间的像素取整误差，继续拒绝不同画幅，并逐像素恢复选区外原图。扩图在原生蒙版之外，可使用具备两张参考图及显式尺寸模板的同系列练习渠道；单独发送等尺寸扩图画布与引导，校验补全后按所选尺寸还原原图位置。
+
 - 局部编辑宽屏按输入、结果、历史三栏排列；窄屏历史移到结果下方，始终独立于输入草稿。
 
 ### 视频反推提示词

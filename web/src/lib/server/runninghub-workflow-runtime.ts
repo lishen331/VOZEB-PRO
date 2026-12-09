@@ -1,5 +1,5 @@
 import type { PracticeImageTool } from "./generation-task-types";
-import { supportsPracticeMaskEdit, supportsPracticeReferenceLocalEdit } from "./practice-image-capabilities";
+import { supportsPracticeMaskEdit, supportsPracticeReferenceLocalEdit, supportsPracticeReferenceOutpainting } from "./practice-image-capabilities";
 import type { AuthSettings, LogicalModel, LogicalModelBinding, LogicalModelCapabilityProfile, PracticeModelPoolConfig, PracticePoolKind, RunningHubWorkflowConfig, SystemModelChannel } from "@/lib/auth/store";
 import type { LogicalModelCapability } from "@/lib/auth/store";
 import type { PracticeExecutionProfile } from "@/lib/practice-domain";
@@ -381,7 +381,7 @@ function supportsPracticeImageOperation(candidate: ResolvedLogicalModel, tool: P
     if (advanced?.supportsReferenceImage !== true || candidate.capabilityProfile?.supportsReferenceImage === false) return false;
     if (tool === "multi-angle" || tool === "expression-reference") return true;
     if (tool === "local-edit") return supportsPracticeMaskEdit(config) || supportsPracticeReferenceLocalEdit(config);
-    if (tool === "ai-outpainting") return supportsPracticeMaskEdit(config);
+    if (tool === "ai-outpainting") return supportsPracticeMaskEdit(config) || supportsPracticeReferenceOutpainting(config);
     return false;
 }
 

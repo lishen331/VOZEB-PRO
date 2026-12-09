@@ -25,10 +25,16 @@ export function supportsPracticeReferenceLocalEdit(config: Parameters<typeof sup
     return /^qwen-image-2\.1-(?:pro|turbo)$/i.test(config.model) && /^\/?(?:api\/v1\/)?services\/aigc\/multimodal-generation\/generation\/?$/i.test(path) && /\{\{\s*image_content\s*\}\}/.test(template);
 }
 
+export function supportsPracticeReferenceOutpainting(config: Parameters<typeof supportsPracticeReferenceLocalEdit>[0]) {
+    const advanced = config.advancedConfig;
+    return supportsPracticeReferenceLocalEdit(config) && /\{\{\s*size(?:_star)?\s*\}\}/.test(advanced?.editRequestTemplate || advanced?.requestTemplate || "");
+}
+
 export function supportsOutpaintingOutput(config: Parameters<typeof supportsPracticeMaskEdit>[0] & Pick<ImageTaskConfig, "capabilityProfile">, size: string | undefined, resolution: string, ratio: OutpaintingRatio = "free") {
-    if (!supportsPracticeMaskEdit(config)) return false;
+    const guided = supportsPracticeReferenceOutpainting(config);
+    if (!supportsPracticeMaskEdit(config) && !guided) return false;
     try {
-        assertCapabilityConstraints(config.capabilityProfile, { capability: "image", referenceTypes: ["image"], referenceCount: 1, aspectRatio: ratio.includes(":") ? ratio : size, resolution });
+        assertCapabilityConstraints(config.capabilityProfile, { capability: "image", referenceTypes: ["image"], referenceCount: guided ? 2 : 1, aspectRatio: ratio.includes(":") ? ratio : size, resolution });
         return true;
     } catch {
         return false;
