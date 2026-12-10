@@ -70,8 +70,9 @@ export function workspaceNavItems({ schoolContext = null, featureModules, menuPe
         href: `/${entry.slug}`,
         group: entry.group,
     }));
-    // 无限画布 3.0 是另一套系统（oac），不参与模块开关和菜单权限：只要部署配了地址就给入口。
-    if (oacCanvasHref) {
+    // 无限画布 3.0 指向 oac，和「无限画布」共用同一套模块开关与角色菜单权限：
+    // 没有 canvas 权限时连入口都不出现，用户不会先跳到 oac 再被拦。
+    if (oacCanvasHref && allowed.has("canvas")) {
         const entry: WorkspaceNavItem = { key: "canvas-3", label: "无限画布", badge: "3.0", icon: "canvas", href: oacCanvasHref, group: "create", external: true };
         // 紧跟在无限画布后面；后台关掉无限画布时退到创作组末尾，不要孤零零落到资产组之后
         let insertAt = visible.findIndex((item) => item.key === "canvas") + 1;

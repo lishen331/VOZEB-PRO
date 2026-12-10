@@ -10,7 +10,7 @@ description: VOZEB PRO 当前版本需要人工或真实环境确认的事项
 
 # 待测试
 
-- 无限画布 3.0 入口：侧栏「无限画布」下方新增一条带 `3.0` 角标的「无限画布」入口，新标签页打开 oac 画布。地址由服务器 `.env` 的 `VOZEB_PRO_OAC_CANVAS_URL` 决定（测试环境填 `https://www.test.gammablue-x.com/canvas`），未配置时该入口不出现。点击后应先经 oac 的 `/api/auth/entry` 自动登录再落到 `/canvas`，不出现 oac 登录页；voz 未登录时首页侧栏也应显示该入口。需在 oac 部署完成后验收，入口做出来之前 oac 的 `/api/auth/entry` 仍是 404。
+- 无限画布 3.0 入口：侧栏「无限画布」下方新增一条带 `3.0` 角标的「无限画布」入口，新标签页打开 oac 画布。地址由服务器 `.env` 的 `VOZEB_PRO_OAC_CANVAS_URL` 决定（测试环境填 `https://www.test.gammablue-x.com/voz/canvas`），未配置时该入口不出现。点击后应先经 oac 的 `/api/auth/entry` 自动登录再落到 oac 的 voz 轻壳画布页，不出现 oac 登录页。入口与「无限画布」共用同一套权限：后台关掉 canvas 模块或角色没有 canvas 菜单权限时，3.0 入口一起消失；voz 未登录时首页侧栏仍显示该入口。验收需在 oac 部署 `/voz/canvas` 之后进行。
 
 - 双向退出登录：voz 退出时由服务端带共享密钥调 oac 的 `/api/auth/sso/logout`，按 voz 用户 ID 作废该用户在影策的全部会话（含其他浏览器）。配置 `VOZEB_PRO_OAC_LOGOUT_SECRET` 与 oac 的 `CANVAS_SSO_LOGOUT_SECRET` 必须一致；任一缺失则整体跳过，voz 登出仍正常。oac 退出时后端返回 `ssoLogoutUrl`（来自 oac 的 `CANVAS_SSO_LOGOUT_URL`，测试环境填 `https://reddetail.gammablue-x.com/logout`），前端整页跳转到 voz 新增的 `GET /logout`，清会话后回 voz 首页。验收要点：① voz 登出后 oac 标签页刷新即为未登录；② oac 登出后落到 voz 首页且 voz 也为未登录；③ 断开 oac 时 voz 登出仍成功；④ 未配置时 oac 登出行为与改动前一致。
 
