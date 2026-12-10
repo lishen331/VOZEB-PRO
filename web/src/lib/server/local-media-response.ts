@@ -98,7 +98,7 @@ async function createImageVariantResponse(request: Request, filePath: string, in
 export function requestedImageVariant(request: Request, mimeType: string): MediaImageVariant | null {
     if (!/^image\/(?:png|jpe?g|webp)$/i.test(mimeType)) return null;
     const url = new URL(request.url);
-    if (url.searchParams.get("download") === "original") return null;
+    if (url.searchParams.get("download") === "original" || url.searchParams.get("render") === "canvas") return null;
     const explicitWebp = url.searchParams.get("format") === "webp";
     const browserImageRequest = request.headers.get("sec-fetch-dest") === "image" && request.headers.get("accept")?.includes("image/webp");
     if (!explicitWebp && !browserImageRequest) return null;
