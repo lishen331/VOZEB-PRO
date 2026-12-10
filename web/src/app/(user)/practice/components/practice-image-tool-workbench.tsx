@@ -49,6 +49,9 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
     const expressionSubmitting = useRef(false);
     const sourceUploading = useRef(false);
     const [source, setSource] = useState<UploadedImage | null>(null);
+    const [loadedEditSource, setLoadedEditSource] = useState<HTMLImageElement | null>(null);
+    const editSourceUrl = source && localEdit ? canvasReadableImageUrl(source.url) : "";
+    const localEditReady = Boolean(editSourceUrl && loadedEditSource?.getAttribute("src") === editSourceUrl && loadedEditSource.naturalWidth > 0);
     const [prompt, setPrompt] = useState("");
     const [mode, setMode] = useState<(typeof REVERSE_PROMPT_MODES)[number]["id"]>("general");
     const [emotionDialogData, setEmotionDialogData] = useState("");
@@ -287,7 +290,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
 
     const makeMaskUrl = async () => {
         const selection = maskRef.current;
-        if (!selection) throw new Error("蒙版画布未就绪");
+        if (!localEditReady || !selection || selection.width !== loadedEditSource?.naturalWidth || selection.height !== loadedEditSource.naturalHeight) throw new Error("原图和蒙版尚未就绪，请稍后再试");
         const selectionContext = selection.getContext("2d");
         if (!selectionContext) throw new Error("无法读取蒙版");
         const selectionData = selectionContext.getImageData(0, 0, selection.width, selection.height).data;
@@ -360,6 +363,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
 
     const run = async (promptOverride?: string) => {
         if (!source || busy || trialBusy || uploading || restoring || reverseSourcePreview === "loading" || reverseSourcePreview === "missing" || expressionSubmitting.current) return;
+        if (localEdit && !localEditReady) return;
         if (expressionTool && (!expressionSelection || saving)) return;
         if (expressionTool) expressionSubmitting.current = true;
         setBusy(true);
@@ -527,55 +531,62 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                     <div {...sourceDrop.handlers} className={sourceDrop.dragging ? "rounded-xl ring-2 ring-[var(--gm-accent)]" : undefined}>
                         {source ? (
                             <div className="relative overflow-hidden rounded-xl border border-[var(--gm-border)] bg-black/5">
-                                <img
-                                    key={reverse ? reverseRestoreRevision : undefined}
-                                    src={source.url}
-                                    onError={() => {
-                                        if (reverseSourcePreview !== "loading") return;
-                                        setSource(null);
-                                        setReverseSourcePreview("missing");
-                                    }}
-                                    alt="练习源图"
-                                    className="mx-auto max-h-[38vh] max-w-full object-contain"
-                                    onLoad={(event) => {
-                                        const canvas = maskRef.current;
-                                        if (reverseSourcePreview === "loading") setReverseSourcePreview(null);
-                                        const { naturalWidth, naturalHeight } = event.currentTarget;
-                                        if (!canvas || !naturalWidth || !naturalHeight) return;
-                                        if (canvas.width !== naturalWidth) canvas.width = naturalWidth;
-                                        if (canvas.height !== naturalHeight) canvas.height = naturalHeight;
-                                    }}
-                                />
-                                {toolId === "local-edit" ? (
-                                    <canvas
-                                        ref={maskRef}
-                                        width={source.width}
-                                        height={source.height}
-                                        aria-label="编辑选区画布"
-                                        className="absolute inset-0 h-full w-full touch-none"
-                                        onPointerDown={(event) => {
-                                            if (restoring) return;
-                                            drawingRef.current = true;
-                                            event.currentTarget.setPointerCapture(event.pointerId);
-                                            const context = event.currentTarget.getContext("2d");
-                                            if (context) {
-                                                const point = readPointer(event);
-                                                context.beginPath();
-                                                context.moveTo(point.x, point.y);
-                                                drawMask(event);
+                                <div className={localEdit ? "relative mx-auto w-fit max-w-full" : undefined}>
+                                    <img
+                                        key={localEdit ? editSourceUrl : reverse ? reverseRestoreRevision : undefined}
+                                        src={localEdit ? editSourceUrl : source.url}
+                                        onError={() => {
+                                            if (localEdit) {
+                                                setLoadedEditSource(null);
+                                                setError("原图无法加载，请重新选择图片");
                                             }
+                                            if (reverseSourcePreview !== "loading") return;
+                                            setSource(null);
+                                            setReverseSourcePreview("missing");
                                         }}
-                                        onPointerMove={drawMask}
-                                        onPointerUp={() => {
-                                            drawingRef.current = false;
-                                            maskRef.current?.getContext("2d")?.beginPath();
-                                        }}
-                                        onPointerCancel={() => {
-                                            drawingRef.current = false;
+                                        alt="练习源图"
+                                        className="mx-auto max-h-[38vh] max-w-full object-contain"
+                                        onLoad={(event) => {
+                                            const canvas = maskRef.current;
+                                            if (reverseSourcePreview === "loading") setReverseSourcePreview(null);
+                                            const { naturalWidth, naturalHeight } = event.currentTarget;
+                                            if (!canvas || !naturalWidth || !naturalHeight) return;
+                                            if (canvas.width !== naturalWidth) canvas.width = naturalWidth;
+                                            if (canvas.height !== naturalHeight) canvas.height = naturalHeight;
+                                            setLoadedEditSource(event.currentTarget);
                                         }}
                                     />
-                                ) : null}
-                                {toolId === "local-edit" ? <span className="absolute left-2 top-2 rounded bg-black/60 px-2 py-1 text-xs text-white">涂抹要修改的区域</span> : null}
+                                    {toolId === "local-edit" ? (
+                                        <canvas
+                                            ref={maskRef}
+                                            width={source.width}
+                                            height={source.height}
+                                            aria-label="编辑选区画布"
+                                            className="absolute inset-0 h-full w-full touch-none"
+                                            onPointerDown={(event) => {
+                                                if (restoring || busy || !localEditReady) return;
+                                                drawingRef.current = true;
+                                                event.currentTarget.setPointerCapture(event.pointerId);
+                                                const context = event.currentTarget.getContext("2d");
+                                                if (context) {
+                                                    const point = readPointer(event);
+                                                    context.beginPath();
+                                                    context.moveTo(point.x, point.y);
+                                                    drawMask(event);
+                                                }
+                                            }}
+                                            onPointerMove={drawMask}
+                                            onPointerUp={() => {
+                                                drawingRef.current = false;
+                                                maskRef.current?.getContext("2d")?.beginPath();
+                                            }}
+                                            onPointerCancel={() => {
+                                                drawingRef.current = false;
+                                            }}
+                                        />
+                                    ) : null}
+                                </div>
+                                {toolId === "local-edit" ? <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/60 px-2 py-1 text-xs text-white">涂抹要修改的区域</span> : null}
                             </div>
                         ) : reverse || localEdit || expressionTool ? (
                             <PracticeSourceUploadEmpty blocked={sourceBlocked} uploading={uploading} onChoose={() => fileRef.current?.click()} onSample={() => void chooseFile(PRACTICE_SOURCE_SAMPLE)} />
@@ -699,7 +710,7 @@ export default function PracticeImageToolWorkbench({ toolId }: Props) {
                         </>
                     ) : null}
                     <GammaButton
-                        disabled={!source || busy || uploading || trialBusy || restoring || reverseSourcePreview === "loading" || (expressionTool && (!expressionSelection || saving))}
+                        disabled={!source || busy || uploading || trialBusy || restoring || reverseSourcePreview === "loading" || (localEdit && !localEditReady) || (expressionTool && (!expressionSelection || saving))}
                         loading={busy}
                         onClick={() => void run()}
                         className="w-full"

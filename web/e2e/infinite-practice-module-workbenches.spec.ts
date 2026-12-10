@@ -369,7 +369,12 @@ test("局部编辑历史可回看、恢复和学习，不会自动重复生成",
         const mask = await sharp(maskPixels, { raw: { width: 96, height: 64, channels: 4 } })
             .png()
             .toBuffer();
-        await tab.route(/\/api\/(?:reference-assets|generation-log-assets)\/permanent\/fixtures\//, (route) => route.fulfill({ contentType: "image/png", body: route.request().url().includes("mask.png") ? mask : source }));
+        const preview = await sharp(source).resize(80).png().toBuffer();
+        await tab.route(/\/api\/(?:reference-assets|generation-log-assets)\/permanent\/fixtures\//, (route) => {
+            const url = new URL(route.request().url());
+            const bytes = url.pathname.endsWith("mask.png") ? mask : url.pathname.includes("/source-") && url.searchParams.get("render") !== "canvas" ? preview : source;
+            return route.fulfill({ contentType: "image/png", body: bytes });
+        });
         const records = ["换成绿色", "换成蓝色"].map((prompt, i) => ({
             id: `fixture-edit-${i}`,
             prompt,
@@ -448,7 +453,12 @@ test("局部编辑历史可回看、恢复和学习，不会自动重复生成",
         await expect(tab.getByAltText("练习源图")).toHaveCount(0);
         await lesson.getByRole("button", { name: "用这次设置继续" }).click();
         await expect(draft).toHaveValue("换成蓝色");
-        await expect(tab.getByAltText("练习源图")).toHaveAttribute("src", records[1].sourceUrl);
+        const editSource = tab.getByAltText("练习源图");
+        const editCanvas = tab.locator("canvas[aria-label='编辑选区画布']");
+        await expect.poll(() => editSource.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(96);
+        const sourceRect = (await editSource.boundingBox())!;
+        const canvasRect = (await editCanvas.boundingBox())!;
+        expect(canvasRect).toEqual(sourceRect);
         await expect
             .poll(() =>
                 tab.locator("canvas[aria-label='编辑选区画布']").evaluate((element) => {
@@ -486,6 +496,30 @@ test("局部编辑历史可回看、恢复和学习，不会自动重复生成",
             expect(emptyHistory.height).toBeLessThan(emptyInput.height);
         }
         expect({ generates, saves }).toEqual({ generates: 0, saves: 0 });
+
+        // Upload the actual production-sized raster; the server returns an ordinary
+        // 1600px image preview unless the workbench requests original canvas bytes.
+        const original = await sharp({ create: { width: 1824, height: 1024, channels: 3, background: "orange" } })
+            .png()
+            .toBuffer();
+        await tab.locator('input[type="file"]').setInputFiles({ name: "source.png", mimeType: "image/png", buffer: original });
+        await expect.poll(() => editSource.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1824);
+        const generate = tab.getByRole("button", { name: "生成编辑结果" });
+        await expect(generate).toBeEnabled();
+        await editCanvas.click({ position: { x: 70, y: 50 } });
+        await draft.fill("修改选区颜色");
+        const submitted = tab.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/practice/image-tools");
+        await generate.click();
+        const { maskUrl } = (await submitted).postDataJSON();
+        const uploadedMask = await student.request.get(maskUrl);
+        expect(uploadedMask.ok()).toBe(true);
+        const { data, info } = await sharp(await uploadedMask.body())
+            .ensureAlpha()
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+        expect(info).toMatchObject({ width: 1824, height: 1024 });
+        expect(data[3]).toBe(255);
+        expect(data.some((alpha, index) => index % 4 === 3 && alpha === 0)).toBe(true);
     } finally {
         await student.close();
     }
@@ -529,7 +563,10 @@ for (const { tool, previewLabel, action } of [
             const receive = () => practice.waitForResponse((response) => response.url().endsWith("/api/reference-assets") && response.request().method() === "POST");
             const seen = async (response: Awaited<ReturnType<typeof receive>>) => {
                 expect(response.ok(), await response.text()).toBe(true);
-                await expect(preview).toHaveAttribute("src", (await response.json()).url);
+                const { url } = await response.json();
+                const expected = new URL(url, BASE_URL);
+                if (tool === "local-edit") expected.searchParams.set("render", "canvas");
+                await expect(preview).toHaveAttribute("src", tool === "local-edit" ? expected.pathname + expected.search : url);
                 await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
             };
             const upload = receive();
