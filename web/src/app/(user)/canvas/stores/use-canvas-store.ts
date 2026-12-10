@@ -169,6 +169,8 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
         await Promise.all(uniqueIds.map((id) => saveQueues.get(sessionEpoch.key(session, id))?.catch(() => undefined)));
         assertCurrent(session);
         const result = await deleteCanvasProjectsRequest(uniqueIds);
+        const { discardCanvasVideoJobs } = await import("@/lib/canvas-video-job-runtime");
+        await Promise.allSettled(uniqueIds.map((id) => discardCanvasVideoJobs(session.userId, id)));
         if (!sessionEpoch.isCurrent(session)) return;
         uniqueIds.forEach((id) => latestProjectTimes.delete(sessionEpoch.key(session, id)));
         uniqueIds.forEach((id) => persistedProjectSnapshots.delete(sessionEpoch.key(session, id)));

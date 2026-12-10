@@ -24,9 +24,9 @@ describe("public work share layout", () => {
         expect(mediaBrowser).toContain('aria-label="作品媒体"');
         expect(mediaBrowser).toContain("aria-pressed={asset.id === active.id}");
         expect(promptActions).toContain("复制提示词");
-        expect(promptActions).toContain("做同款");
+        expect(promptActions).toContain("<WorkRemixButton");
         expect(governanceActions).toContain("分享链接已复制");
-        expect(governanceActions).toContain("做同款");
+        expect(governanceActions).toContain("<WorkRemixButton");
         expect(communityActions).toContain("PublicWorkLikeButton");
         expect(communityActions).toContain("setWorkAuthorFollow");
         expect(communityActions).not.toContain("setWorkFavorite");

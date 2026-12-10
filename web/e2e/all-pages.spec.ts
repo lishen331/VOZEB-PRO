@@ -44,6 +44,86 @@ test.beforeEach(async ({ page }) => {
     await page.route("https://raw.githubusercontent.com/csyqlz/VOZEB-PRO/main/VERSION", (route) => route.fulfill({ contentType: "text/plain", body: "0.8.27" }));
 });
 
+test("我的提示词可复制和删除，无需加入素材", async ({ page, request }) => {
+    const title = `个人提示词-${randomUUID().slice(0, 8)}`;
+    const created = await request.post("/api/my-prompts", { data: { title, prompt: "个人提示词正文" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { prompt } = await created.json();
+    try {
+        await page.goto("/prompts?tab=mine");
+        const row = page.getByRole("row").filter({ hasText: title });
+        await expect(row).toBeVisible();
+        await expect(row.getByRole("button", { name: "加入我的素材", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "添加提示词", exact: true })).toBeVisible();
+        await expect(page.getByText("保存自己的提示词记录，方便随时复制使用。", { exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "复制提示词", exact: true }).click();
+        await expect(page.getByText("提示词已复制", { exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "删除提示词", exact: true }).click();
+        await page.getByRole("button", { name: "删除", exact: true }).click();
+        await expect(row).toHaveCount(0);
+    } finally {
+        await request.delete(`/api/my-prompts/${prompt.id}`);
+    }
+});
+
+test("公共提示词保存到我的提示词并保留历史素材", async ({ page, request }) => {
+    const key = `收藏-${randomUUID().slice(0, 8)}`;
+    const content = "公共提示词收藏正文";
+    const seed = await request.post("/api/admin/prompts", { data: { title: key, prompt: content } });
+    expect(seed.ok(), await seed.text()).toBe(true);
+    const { prompt } = await seed.json();
+    const assets: string[] = [];
+    let savedId: string | undefined;
+    try {
+        await page.goto("/prompts");
+        await page.getByPlaceholder("搜索标题或提示词").fill(key);
+        await expect(page.getByRole("heading", { name: key, exact: true })).toBeVisible();
+        const saved = page.waitForResponse((response) => response.url().endsWith("/api/my-prompts") && response.request().method() === "POST");
+        const add = page.getByRole("button", { name: "加入我的提示词", exact: true });
+        await expect(add).toHaveCount(1);
+        await add.click();
+        const response = await saved;
+        expect(response.ok(), await response.text()).toBe(true);
+        const { prompt: personal } = await response.json();
+        savedId = personal.id;
+        expect(personal).toMatchObject({ title: key, prompt: content });
+        await page.getByRole("tab", { name: "我的提示词" }).click();
+        await expect(page).toHaveURL(/tab=mine/);
+        const personalRow = page.getByRole("row").filter({ hasText: key });
+        await expect(personalRow).toBeVisible();
+        await page.reload();
+        await expect(personalRow).toBeVisible();
+
+        await expect(personalRow.getByRole("button", { name: "加入我的素材", exact: true })).toHaveCount(0);
+        await expect(personalRow.getByRole("button", { name: "复制提示词", exact: true })).toBeVisible();
+        await expect(personalRow.getByRole("button", { name: "删除提示词", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "添加提示词", exact: true })).toBeVisible();
+        await expect(page.getByText("保存自己的提示词记录，方便随时复制使用。", { exact: true })).toBeVisible();
+
+        const older = { kind: "text", title: `${key} 旧收藏`, data: { content }, metadata: { source: "prompt-library" } };
+        for (const input of [older, { ...older, title: `${key} 其他文本`, metadata: { source: "my-prompts" } }, { kind: "image", title: `${key} 图片`, data: { storageKey: "fixture-image", serverUrl: "/logo.svg" } }]) {
+            const created = await request.post("/api/library-assets", { data: input });
+            expect(created.ok(), await created.text()).toBe(true);
+            assets.push((await created.json()).data.asset.id);
+        }
+        await page.goto("/assets");
+        await page.getByPlaceholder("搜索标题、内容、标签或来源").fill(key);
+        const image = page.getByRole("button", { name: `查看 ${key} 图片`, exact: true });
+        await expect(image).toBeVisible();
+        await expect(page.getByRole("radio", { name: "提示词", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: `查看 ${older.title}`, exact: true })).toHaveCount(0);
+        await page.getByRole("radio", { name: "图片", exact: true }).click();
+        await expect(image).toBeVisible();
+        await expectNoHorizontalOverflow(page, "我的素材筛选栏");
+        const legacy = await request.get(`/api/library-assets?kind=text&keyword=${encodeURIComponent(key)}`);
+        expect((await legacy.json()).data.assets).toEqual(expect.arrayContaining([expect.objectContaining({ title: older.title })]));
+    } finally {
+        if (savedId) await request.delete(`/api/my-prompts/${savedId}`);
+        await Promise.all(assets.map((id) => request.delete(`/api/library-assets/${id}`)));
+        await request.delete(`/api/admin/prompts/${prompt.id}`);
+    }
+});
+
 test("all authenticated pages reach their real routes and stay usable", async ({ page, request }, testInfo) => {
     test.setTimeout(360_000);
     const fixtures = await createPageFixtures(request, testInfo.project.use.viewport?.width || 1280);

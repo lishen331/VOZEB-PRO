@@ -10,9 +10,8 @@ import { Popconfirm } from "@/components/gamma-ui/gamma-ant-overlay";
 import { Input } from "@/components/gamma-ui/gamma-ant-input";
 import { Button, Empty, Tag } from "@/components/gamma-ui/gamma-ant";
 import type { TableColumnsType } from "@/components/gamma-ui/gamma-ant-table";
-import { Copy, FolderPlus, Plus, Trash2 } from "lucide-react";
+import { Copy, Plus, Trash2 } from "lucide-react";
 
-import { useAssetStore } from "@/stores/use-asset-store";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { createMyPrompt, deleteMyPrompt, listMyPrompts } from "@/services/api/my-prompts";
 import type { Prompt } from "@/services/api/prompts";
@@ -39,7 +38,6 @@ export function MyPromptsPage() {
     const [deletingId, setDeletingId] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const copyText = useCopyText();
-    const addAsset = useAssetStore((state) => state.addAsset);
 
     const loadPrompts = useCallback(
         async (targetPage: number) => {
@@ -92,15 +90,6 @@ export function MyPromptsPage() {
         }
     };
 
-    const savePromptAsset = async (item: Prompt) => {
-        try {
-            await addAsset({ kind: "text", title: item.title, coverUrl: item.coverUrl, tags: item.tags, source: item.category, data: { content: item.prompt }, metadata: { source: "my-prompts", promptId: item.id } });
-            message.success("已加入我的素材");
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "素材保存失败");
-        }
-    };
-
     const columns: TableColumnsType<Prompt> = [
         {
             title: "标题",
@@ -133,9 +122,6 @@ export function MyPromptsPage() {
                     <Button size="small" aria-label="复制提示词" icon={<Copy className="size-3.5" />} onClick={() => copyText(record.prompt, "提示词已复制")}>
                         <span className="hidden sm:inline">复制</span>
                     </Button>
-                    <Button size="small" aria-label="加入我的素材" icon={<FolderPlus className="size-3.5" />} onClick={() => savePromptAsset(record)}>
-                        <span className="hidden sm:inline">素材</span>
-                    </Button>
                     <Popconfirm title="删除提示词？" okText="删除" cancelText="取消" onConfirm={() => deletePrompt(record.id)}>
                         <Button size="small" danger aria-label="删除提示词" loading={deletingId === record.id} icon={<Trash2 className="size-3.5" />} />
                     </Popconfirm>
@@ -151,7 +137,7 @@ export function MyPromptsPage() {
                     <div className="flex flex-row items-center justify-between gap-3 sm:items-end sm:gap-4">
                         <div>
                             <h1 className="text-xl font-semibold text-[var(--gm-text)] sm:text-2xl">我的提示词</h1>
-                            <p className="mt-1.5 text-xs leading-5 text-[var(--gm-text-2)] sm:mt-2 sm:text-sm">保存自己的提示词记录，复制使用或沉淀到我的素材。</p>
+                            <p className="mt-1.5 text-xs leading-5 text-[var(--gm-text-2)] sm:mt-2 sm:text-sm">保存自己的提示词记录，方便随时复制使用。</p>
                         </div>
                         <Button type="primary" size="middle" className="shrink-0" icon={<Plus className="size-3.5 sm:size-4" />} onClick={() => setCreateOpen(true)}>
                             添加提示词
