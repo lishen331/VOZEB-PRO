@@ -282,7 +282,7 @@ function Get-Purpose($route) {
     if ($route.path -eq "/api/oidc/token") { return "校验 PKCE 并用一次性授权码换取令牌" }
     if ($route.path -eq "/api/oidc/userinfo") { return "用访问令牌读取用户信息" }
     if ($route.path -eq "/api/practice/video-reverse-prompt") { return '查询、提交视频反推练习，返回 `needsReview` 表示原任务待检查' }
-    if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性" }
+    if ($route.path -eq "/api/public/works/[slug]") { return "读取公开作品；include=remix 按画布开关和账号权限返回可用性；创建同款画布并保存预填了公开提示词的图片节点" }
     if ($route.path -eq "/api/agent/runs") { return "查询已有 Agent 任务或创建新任务；独立创作新任务需通过 Agent 开关和账号菜单权限" }
     if ($route.path -eq "/api/creative/conversations") { return "分页读取、创建或删除本人创作会话；独立 Agent 会话创建需通过模块开关和账号菜单权限" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches") { return "产教运营和财务管理双权限；按学校冻结增加、扣减或清零的积分预览名单，也可分页查询已确认批次" }
@@ -290,7 +290,7 @@ function Get-Purpose($route) {
     if ($route.path -eq "/api/admin/prompts/[id]") { return "编辑公共提示词，按 published 上架或下架，以及删除记录" }
     if ($route.path -eq "/api/public/prompt-images") { return "读取提示词封面缩略图；format=original 返回原图" }
     if ($route.path -eq "/api/prompts") { return "分页、筛选或随机读取已上架公共提示词" }
-    if ($route.path -eq "/api/library-assets") { return "分页查询或保存本人素材；view=my-assets 在分页前仅纳入来自公共提示词库的文本收藏及媒体素材" }
+    if ($route.path -eq "/api/library-assets") { return "分页查询或保存本人素材；我的素材按图片、视频和音频类型筛选" }
     if ($route.path -eq "/api/maintenance/school-points-batches/run") { return "执行已确认的学校积分批次，`?wait=1` 支持空闲等待入队通知，逐账号提交并恢复待处理明细" }
     if ($route.path -eq "/api/admin/schools/[id]/points-batches/[batchId]/events") { return "按学校和批次订阅积分执行状态，要求产教运营和财务管理双权限" }
     if ($route.path -eq "/api/admin/schools/[id]/members") { return "按学校分页查询成员；批量调整所选成员个人永久积分并记录流水" }

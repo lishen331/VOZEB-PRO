@@ -24,7 +24,7 @@
 ## 接口总览
 
 - Route 文件：**463**
-- 方法出现次数：DELETE 67、GET 241、HEAD 6、PATCH 64、POST 257、PUT 20
+- 方法出现次数：DELETE 67、GET 241、HEAD 6、PATCH 64、POST 258、PUT 20
 - 一级域：`admin` 141、`agent` 9、`ai` 1、`announcements` 1、`audio-tasks` 2、`auth` 13、`billing` 11、`canvas` 6、`cdk` 1、`check-in` 1、`community` 1、`create` 1、`creative` 6、`custom-voices` 3、`debug` 1、`drama` 12、`drama-lab` 50、`generation-log-assets` 1、`generation-logs` 1、`generation-webhooks` 1、`health` 2、`image-tasks` 2、`install` 2、`ip-library` 5、`library-assets` 2、`login-page-media` 1、`maintenance` 8、`media-assets` 1、`media-proxy` 1、`model-catalog` 1、`my-prompts` 2、`notifications` 3、`oidc` 5、`one-click-film` 45、`points` 1、`practice` 32、`prompts` 1、`public` 17、`reference-assets` 2、`referrals` 1、`school` 32、`site-icon` 1、`teaching` 19、`text-tasks` 2、`video-generation-tasks` 2、`video-tasks` 2、`works` 8
 
 ## 按业务域索引
@@ -427,7 +427,7 @@
 
 | 方法 | 路径 | 权限 | Handler | 主要服务/Store | 数据/外部边界 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET, POST | `/api/library-assets` | 用户 | [route.ts](web/src/app/api/library-assets/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 分页查询或保存本人素材；view=my-assets 在分页前仅纳入来自公共提示词库的文本收藏及媒体素材 |
+| GET, POST | `/api/library-assets` | 用户 | [route.ts](web/src/app/api/library-assets/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 分页查询或保存本人素材；我的素材按图片、视频和音频类型筛选 |
 | DELETE, PATCH | `/api/library-assets/[id]` | 用户 | [route.ts](web/src/app/api/library-assets/[id]/route.ts) | [library-asset-service](web/src/lib/server/library-asset-service.ts)<br>[feature-module-access](web/src/lib/server/feature-module-access.ts) | PostgreSQL、创作数据 | 素材库 / 单项：更新、删除 |
 
 ### `login-page-media`（1）
@@ -603,7 +603,7 @@
 | GET, HEAD | `/api/public/users/[userId]/avatar` | 公开 | [route.ts](web/src/app/api/public/users/[userId]/avatar/route.ts) | [object-storage-service](web/src/lib/server/object-storage-service.ts)<br>[reference-asset-store](web/src/lib/server/reference-asset-store.ts)<br>[data-dir](web/src/lib/server/data-dir.ts) | PostgreSQL、本地媒体、S3 兼容存储 | 公开访问 / 用户 / 指定用户 / 头像：查询、读取元数据 |
 | POST | `/api/public/users/[userId]/block` | 用户 | [route.ts](web/src/app/api/public/users/[userId]/block/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户 / 屏蔽：提交/执行 |
 | POST | `/api/public/users/[userId]/follow` | 用户 | [route.ts](web/src/app/api/public/users/[userId]/follow/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 用户 / 指定用户 / 关注：提交/执行 |
-| GET | `/api/public/works/[slug]` | 混合 | [route.ts](web/src/app/api/public/works/[slug]/route.ts) | [work-publication-service](web/src/lib/server/work-publication-service.ts)<br>[creative-agent-access](web/src/lib/server/creative-agent-access.ts) | PostgreSQL、作品与社区数据 | 读取公开作品；include=remix 同时按当前模块开关和登录账号权限返回做同款可用性 |
+| GET, POST | `/api/public/works/[slug]` | 混合 | [route.ts](web/src/app/api/public/works/[slug]/route.ts) | [canvas-project-service](web/src/lib/server/canvas-project-service.ts)<br>[work-publication-service](web/src/lib/server/work-publication-service.ts)<br>[creative-agent-access](web/src/lib/server/creative-agent-access.ts) | PostgreSQL、作品与社区数据 | 读取公开作品；include=remix 按画布开关和账号权限返回可用性；创建同款画布并保存预填了公开提示词的图片节点 |
 | GET | `/api/public/works/[slug]/community` | 公开 | [route.ts](web/src/app/api/public/works/[slug]/community/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动：查询 |
 | POST | `/api/public/works/[slug]/community/follow` | 用户 | [route.ts](web/src/app/api/public/works/[slug]/community/follow/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动 / 关注：提交/执行 |
 | POST | `/api/public/works/[slug]/community/like` | 用户 | [route.ts](web/src/app/api/public/works/[slug]/community/like/route.ts) | [work-community-service](web/src/lib/server/work-community-service.ts) | PostgreSQL、作品与社区数据 | 公开访问 / 作品 / 指定作品 / 社区互动 / 点赞：提交/执行 |
