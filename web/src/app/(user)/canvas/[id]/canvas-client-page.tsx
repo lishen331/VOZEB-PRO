@@ -5,6 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, Modal } from "antd";
 import { imagePreviewUrl } from "@/lib/media-image-url";
+import { acknowledgeCanvasVideoJob, startCanvasVideoJob } from "@/lib/canvas-video-job-runtime";
+import type { CanvasVideoJob, CanvasVideoOperation, CanvasVideoPreset, CanvasVideoResult } from "@/lib/canvas-video-processing";
+import { CanvasVideoProcessingResult } from "../components/canvas-video-processing-result";
+import { CanvasVideoProcessingDialog } from "./canvas-video-processing-dialog";
+import { useCanvasStore } from "../stores/use-canvas-store";
 import { CanvasConfigComposer } from "../components/canvas-config-composer";
 import { CanvasConfigNodePanel } from "../components/canvas-config-node-panel";
 import { CanvasNodeContextMenu } from "../components/canvas-context-menu";
@@ -27,11 +32,13 @@ import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
 
 const CanvasAssistantPanel = dynamic(() => import("../components/canvas-assistant-panel").then((mod) => mod.CanvasAssistantPanel), { ssr: false });
-import { CanvasRefreshShell, ConnectionCreateMenu, NodeCreateMenu } from "./canvas-page-elements";
+import { CanvasRefreshShell, ConnectionCreateMenu, NodeCreateMenu, createCanvasNode } from "./canvas-page-elements";
 import { getInputSummary, isHiddenBatchChild } from "./canvas-page-utils";
 import { CANVAS_GROUP_MIN_MEMBERS, canvasGroupCandidates, isHiddenCanvasGroupMember } from "../utils/canvas-storyboard-group";
 import { CANVAS_CONTAINER_MIN_MEMBERS } from "../utils/canvas-container-group";
 import type { CanvasPanelPlacement } from "../utils/canvas-panel-placement";
+import { resizeProcessedVideoNode } from "../utils/canvas-node-size";
+import { findFreeNodePosition } from "../utils/canvas-agent-ops";
 
 export default function CanvasPage() {
     const [mounted, setMounted] = useState(false);
@@ -53,6 +60,7 @@ const EMPTY_MENTION_REFERENCES: CanvasResourceReference[] = [];
 
 export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "open-source-practice" } = {}) {
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
+    const [videoDialog, setVideoDialog] = useState<{ id: string; operation: CanvasVideoOperation; sourceNodeId: string; sourceUrl: string } | null>(null);
     const [interactionMode, setInteractionMode] = useState<CanvasInteractionMode>("pan");
     const controller = useCanvasPageController(executionProfile);
     const practiceModels = controller.practiceModels;
@@ -243,7 +251,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
         createVideoFileNode,
         createAudioFileNode,
         createTextNodeFromClipboard,
-        handleImageDimensions,
+        handleMediaDimensions,
         toggleNodeFreeResize,
         handleNodeContentChange,
         handleContainerLabelChange,
@@ -317,6 +325,15 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
         },
         [],
     );
+    const openedRemixProject = useRef<string | null>(null);
+    useEffect(() => {
+        if (!projectLoaded || openedRemixProject.current === projectId) return;
+        const nodeId = new URLSearchParams(window.location.search).get("node");
+        if (!nodeId || !nodes.some((node) => node.id === nodeId && node.type === CanvasNodeType.Image)) return;
+        openedRemixProject.current = projectId;
+        setSelectedNodeIds(new Set([nodeId]));
+        setDialogNodeId(nodeId);
+    }, [nodes, projectId, projectLoaded, setDialogNodeId, setSelectedNodeIds]);
     const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
     const hiddenCanvasNodeIds = useMemo(() => new Set(nodes.filter((node) => isHiddenBatchChild(node, nodesById, collapsingBatchIds) || isHiddenCanvasGroupMember(node, nodesById)).map((node) => node.id)), [collapsingBatchIds, nodes, nodesById]);
     const handleNodeHoverStart = useCallback(
@@ -361,7 +378,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
             onRetry: handleNodeRetry,
             onGenerateImage: generateImageFromTextNode,
             onOpenPanel: handleNodeOpenPanel,
-            onImageDimensions: handleImageDimensions,
+            onMediaDimensions: handleMediaDimensions,
             onViewImage: handleNodeViewImage,
             onPanelPlacementChange: handlePanelPlacementChange,
             practiceFree: executionProfile === "open-source-practice",
@@ -376,7 +393,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
             handleNodeRetry,
             generateImageFromTextNode,
             handleNodeOpenPanel,
-            handleImageDimensions,
+            handleMediaDimensions,
             handleNodeViewImage,
             handlePanelPlacementChange,
             executionProfile,
@@ -445,25 +462,95 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
             practiceModels,
         ],
     );
+    const onVideoComplete = useCallback(
+        (id: string, result: CanvasVideoResult) => {
+            setNodes((current) =>
+                current.map((node) =>
+                    node.id === id && node.metadata?.videoProcessing && !node.metadata.content
+                        ? resizeProcessedVideoNode({
+                              ...node,
+                              metadata: {
+                                  ...node.metadata,
+                                  status: "success",
+                                  content: result.url,
+                                  serverUrl: result.url,
+                                  storageKey: result.storageKey,
+                                  bytes: result.bytes,
+                                  mimeType: "video/mp4",
+                                  durationMs: result.durationMs || undefined,
+                                  naturalWidth: result.width || undefined,
+                                  naturalHeight: result.height || undefined,
+                              },
+                          })
+                        : node,
+                ),
+            );
+        },
+        [setNodes],
+    );
+    const completedUploads = useMemo(
+        () =>
+            nodes
+                .filter((node) => node.metadata?.videoProcessing && node.metadata.content)
+                .map(({ id }) => id)
+                .join(","),
+        [nodes],
+    );
+    useEffect(() => {
+        if (!completedUploads || projectSaveState?.status !== "saved") return;
+        for (const id of completedUploads.split(",")) acknowledgeCanvasVideoJob(userId, id);
+    }, [completedUploads, projectSaveState?.status, userId]);
+
+    const startVideoProcessing = async (preset: CanvasVideoPreset) => {
+        if (!videoDialog) return;
+        const { id, sourceNodeId, sourceUrl, operation } = videoDialog;
+        const source = nodesRef.current.find((node) => node.id === sourceNodeId);
+        if (source?.type !== CanvasNodeType.Video || source.metadata?.content !== sourceUrl) throw new Error("源视频已变更，请重新选择");
+        const job: CanvasVideoJob = { id, sourceNodeId, operation, preset };
+        const base = createCanvasNode(CanvasNodeType.Video, source.position, { videoProcessing: job, status: "idle" });
+        const position = findFreeNodePosition(nodesRef.current, { x: source.position.x + source.width + 36, y: source.position.y }, base.width, base.height);
+        const node = { ...base, id, position, title: operation === "interpolate" ? "补帧 · 60 fps" : `超分 · ${preset.toUpperCase()}` };
+        const nextNodes = nodesRef.current.some((node) => node.id === id)
+            ? nodesRef.current.map((existing) => (existing.id === id ? { ...existing, title: node.title, metadata: { ...existing.metadata, videoProcessing: job } } : existing))
+            : [...nodesRef.current, node];
+        const nextConnections = connectionsRef.current.some((connection) => connection.toNodeId === id && connection.fromNodeId === source.id)
+            ? connectionsRef.current
+            : [...connectionsRef.current, { id: crypto.randomUUID(), fromNodeId: source.id, toNodeId: id }];
+        setNodes(nextNodes);
+        setConnections(nextConnections);
+        const store = useCanvasStore.getState();
+        store.updateProject(projectId, { nodes: nextNodes, connections: nextConnections });
+        await store.flushProjectSave(projectId);
+        const saveStatus = useCanvasStore.getState().saveStateByProject[projectId];
+        if (saveStatus?.status === "error" || saveStatus?.status === "conflict") throw new Error("画布任务未保存，请重试");
+        startCanvasVideoJob(userId, projectId, job);
+        setSelectedNodeIds(new Set([id]));
+        setSelectedConnectionId(null);
+        setVideoDialog(null);
+    };
+
     const renderCanvasNode = useCallback(
-        (contentNode: CanvasNodeData) => (
-            <CanvasConfigNodePanel
-                node={contentNode}
-                isRunning={runningNodeId === contentNode.id}
-                canStop={canStopGeneration(contentNode.id)}
-                inputSummary={getInputSummary(configInputsById.get(contentNode.id) || [])}
-                references={mentionReferencesByNodeId.get(contentNode.id) || EMPTY_MENTION_REFERENCES}
-                practiceModels={practiceModels}
-                onConfigChange={handleConfigNodeChange}
-                onComposerToggle={() => setDialogNodeId((current) => (current === contentNode.id ? null : contentNode.id))}
-                onStop={confirmStopGeneration}
-                onGenerate={(nodeId) => {
-                    const target = nodesRef.current.find((item) => item.id === nodeId);
-                    void handleGenerateNode(nodeId, target?.metadata?.generationMode || "image", target?.metadata?.composerContent ?? target?.metadata?.prompt ?? "");
-                }}
-            />
-        ),
-        [runningNodeId, canStopGeneration, configInputsById, mentionReferencesByNodeId, handleConfigNodeChange, confirmStopGeneration, setDialogNodeId, nodesRef, handleGenerateNode, practiceModels],
+        (contentNode: CanvasNodeData, visible = true) =>
+            contentNode.metadata?.videoProcessing ? (
+                <CanvasVideoProcessingResult job={contentNode.metadata.videoProcessing} projectId={projectId} visible={visible} awaitingSave={videoDialog?.id === contentNode.id} onComplete={onVideoComplete} />
+            ) : (
+                <CanvasConfigNodePanel
+                    node={contentNode}
+                    isRunning={runningNodeId === contentNode.id}
+                    canStop={canStopGeneration(contentNode.id)}
+                    inputSummary={getInputSummary(configInputsById.get(contentNode.id) || [])}
+                    references={mentionReferencesByNodeId.get(contentNode.id) || EMPTY_MENTION_REFERENCES}
+                    practiceModels={practiceModels}
+                    onConfigChange={handleConfigNodeChange}
+                    onComposerToggle={() => setDialogNodeId((current) => (current === contentNode.id ? null : contentNode.id))}
+                    onStop={confirmStopGeneration}
+                    onGenerate={(nodeId) => {
+                        const target = nodesRef.current.find((item) => item.id === nodeId);
+                        void handleGenerateNode(nodeId, target?.metadata?.generationMode || "image", target?.metadata?.composerContent ?? target?.metadata?.prompt ?? "");
+                    }}
+                />
+            ),
+        [runningNodeId, canStopGeneration, configInputsById, mentionReferencesByNodeId, handleConfigNodeChange, confirmStopGeneration, setDialogNodeId, nodesRef, handleGenerateNode, practiceModels, projectId, onVideoComplete, videoDialog?.id],
     );
     const handleNodeContextMenu = useCallback(
         (event: React.MouseEvent, id: string) => {
@@ -490,6 +577,7 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
     if (!projectLoaded) return <CanvasRefreshShell />;
     return (
         <main className="flex h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden" style={{ background: theme.canvas.backdrop, color: theme.node.text }}>
+            {videoDialog ? <CanvasVideoProcessingDialog operation={videoDialog.operation} source={videoDialog.sourceUrl} onClose={() => setVideoDialog(null)} onStart={startVideoProcessing} /> : null}
             <CanvasAssetsPanel
                 open={assetPickerOpen}
                 projectId={projectId}
@@ -643,6 +731,9 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
                     onGenerateImage={generateImageFromTextNode}
                     onUpload={(node) => handleUploadRequest(node.id)}
                     onDownload={downloadNodeImage}
+                    onProcessVideo={(node, operation) => {
+                        if (node.metadata?.content) setVideoDialog({ id: `video-${crypto.randomUUID()}`, operation, sourceNodeId: node.id, sourceUrl: node.metadata.content });
+                    }}
                     onSaveAsset={(node) => void saveNodeAsset(node).catch((error) => message.error(error instanceof Error ? error.message : "素材保存失败"))}
                     onMaskEdit={(node) => setMaskEditNodeId(node.id)}
                     onCrop={(node) => setCropNodeId(node.id)}

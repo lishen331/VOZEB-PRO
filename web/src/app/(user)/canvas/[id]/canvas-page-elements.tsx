@@ -181,7 +181,7 @@ export function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: 
     return (
         <div
             ref={menuRef}
-            className="absolute z-[120] w-[300px] rounded-[18px] border p-3 shadow-2xl backdrop-blur"
+            className="absolute z-[120] max-h-[min(65dvh,620px)] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded-[18px] border p-3 shadow-2xl backdrop-blur"
             data-connection-create-menu
             style={{ left: pending.position.x + currentPlacement.offsetX, top: pending.position.y + currentPlacement.offsetY, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}

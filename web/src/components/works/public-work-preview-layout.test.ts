@@ -14,12 +14,12 @@ describe("public work preview layout", () => {
         expect(preview).toContain('aria-label="分享作品"');
         expect(preview).toContain('aria-label="关闭作品详情"');
         expect(preview).toContain('title="复制提示词"');
-        expect(preview).toContain("做同款");
-        expect(preview).toContain("createAgentPromptHref");
+        expect(preview).toContain("WorkRemixButton");
+        expect(preview).toContain("getPublicWorkPreview");
         expect(preview).not.toContain("`/${mediaType}");
         expect(preview).toContain("mt-3 inline-flex h-10 w-full");
         expect(preview).toContain('className="mt-4 flex min-w-0 flex-wrap gap-1"');
-        expect(preview.indexOf('title="复制提示词"')).toBeLessThan(preview.indexOf("做同款"));
+        expect(preview.indexOf('title="复制提示词"')).toBeLessThan(preview.indexOf("<WorkRemixButton"));
         expect(preview).toContain('useState<"media" | "process">("media")');
         expect(preview).toContain("PublicWorkProcessView");
         expect(preview).toContain("publicWorkPublicationsApi.getProcess");

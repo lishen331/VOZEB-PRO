@@ -211,6 +211,18 @@ export function getPublicWorkPublication(slug: string) {
     return requestWorkPublication<{ work: PublicWorkPublication }>(`/api/public/works/${encodeURIComponent(slug)}`).then((data) => data.work);
 }
 
+export function getPublicWorkPreview(slug: string) {
+    return requestWorkPublication<{ work: PublicWorkPublication; canRemix: boolean }>(`/api/public/works/${encodeURIComponent(slug)}?include=remix`);
+}
+
+export async function createPublicWorkRemix(slug: string) {
+    const response = await fetch(`/api/public/works/${encodeURIComponent(slug)}`, { method: "POST", cache: "no-store" });
+    if (response.status === 401) return null;
+    const payload = await response.json();
+    if (!response.ok || !payload.data?.href) throw new Error(payload.msg || "创建同款画布失败");
+    return payload.data as { href: string };
+}
+
 export function getPublicWorkProcess(slug: string) {
     return requestWorkPublication<{ process: PublicProcessSnapshot }>(`/api/public/works/${encodeURIComponent(slug)}/process`).then((data) => data.process);
 }

@@ -54,7 +54,7 @@ type CanvasSurfaceProps = {
     selectedConnectionId: string | null;
     relatedNodeIds: Set<string>;
     relatedConnectionIds: Set<string>;
-    renderNode: (node: CanvasNodeData) => ReactNode;
+    renderNode: (node: CanvasNodeData, visible?: boolean) => ReactNode;
     renderPanel?: (node: CanvasNodeData) => ReactNode;
     nodeProps: Omit<
         CanvasNodeProps,

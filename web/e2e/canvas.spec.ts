@@ -9,6 +9,88 @@ import { CANVAS_AGENT_ENABLED } from "../src/app/(user)/canvas/constants";
 
 test.describe.configure({ mode: "serial" });
 
+test("Canvas video processing starts from the selected video toolbar", async ({ page, request }) => {
+    const videoUrl = "/login/hero.mp4";
+    const project = await createCanvasProject(request, {
+        title: `Canvas 视频工具栏 ${randomUUID().slice(0, 8)}`,
+        viewport: { x: 60, y: 70, k: 1 },
+        nodes: [node("source-video", "video", 40, 100, 220, 124, { content: videoUrl }), node("empty-video", "video", 300, 100, 220, 124, {})],
+        connections: [],
+    });
+    // Exercise saving the job without running WebGPU inference against a real device.
+    await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
+    const source = page.locator('[data-node-id="source-video"]');
+    const empty = page.locator('[data-node-id="empty-video"]');
+    const toolbar = page.locator("[data-canvas-hover-toolbar]");
+    const upscale = toolbar.getByRole("button", { name: "视频超分", exact: true });
+    const interpolate = toolbar.getByRole("button", { name: "视频补帧", exact: true });
+    try {
+        await page.goto(`/canvas/${project.id}`);
+        await empty.click({ position: { x: 70, y: 8 } });
+        await expect(toolbar.getByRole("button", { name: "上传视频", exact: true })).toBeVisible();
+        await expect(upscale).toHaveCount(0);
+        await expect(interpolate).toHaveCount(0);
+
+        await source.click({ position: { x: 70, y: 8 } });
+        await expect(upscale).toBeVisible();
+        await expect(interpolate).toBeVisible();
+        const sourceBox = (await source.boundingBox())!;
+        const toolbarBox = (await toolbar.boundingBox())!;
+        expect(toolbarBox.y + toolbarBox.height).toBeLessThan(sourceBox.y);
+
+        await dragConnectionToPoint(page, source, sourceBox.x + sourceBox.width + 50, sourceBox.y + sourceBox.height + 95);
+        const menu = page.locator("[data-connection-create-menu]");
+        await expect(menu.getByRole("button", { name: "视频生成", exact: true })).toBeVisible();
+        await expect(menu.getByRole("button", { name: /视频超分|视频补帧/ })).toHaveCount(0);
+        await menu.getByRole("button", { name: "关闭", exact: true }).click();
+
+        for (const width of [390, 430]) {
+            await page.setViewportSize({ width, height: 844 });
+            await source.click({ position: { x: 70, y: 8 } });
+            const box = (await toolbar.boundingBox())!;
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+            await expect(interpolate).toBeInViewport();
+            await upscale.click();
+            const dialog = page.getByRole("dialog", { name: "视频超分" });
+            await expect(dialog.getByRole("radio", { name: "2K" })).toBeChecked();
+            await dialog.getByRole("radio", { name: "4K" }).check();
+            await expect(dialog.getByRole("radio", { name: "4K" })).toBeChecked();
+            const cancel = dialog.getByRole("button", { name: /^取\s*消$/ });
+            await expect(cancel).toBeVisible();
+            await cancel.click();
+            await expect(dialog).toBeHidden();
+            await expectNoHorizontalOverflow(page, `video toolbar ${width}px`);
+        }
+
+        await page.setViewportSize({ width: 1280, height: 720 });
+        for (const [action, title, operation, preset] of [
+            [upscale, "视频超分", "upscale", "4k"],
+            [interpolate, "视频补帧", "interpolate", "60fps"],
+        ] as const) {
+            await source.click({ position: { x: 70, y: 8 } });
+            await action.click();
+            const dialog = page.getByRole("dialog", { name: title });
+            if (operation === "upscale") await dialog.getByRole("radio", { name: "4K" }).check();
+            else await expect(dialog.getByText("输出帧率 60 fps", { exact: true })).toBeVisible();
+            const start = dialog.getByRole("button", { name: "开始处理", exact: true });
+            await expect(start).toBeEnabled();
+            await start.click();
+            await expect(dialog).toBeHidden();
+            const saved = await readCanvasProject(request, `/api/canvas/projects/${project.id}`);
+            const result = saved.nodes.find((entry) => (entry.metadata?.videoProcessing as { operation?: string } | undefined)?.operation === operation);
+            expect(result?.metadata?.videoProcessing).toMatchObject({ sourceNodeId: "source-video", operation, preset });
+            const savedSource = saved.nodes.find((entry) => entry.id === "source-video")!;
+            const previousNodes = saved.nodes.filter((entry) => entry.id !== result!.id);
+            expect(result!.position.x).toBeGreaterThanOrEqual(Math.max(...previousNodes.map((entry) => entry.position.x + entry.width)));
+            expect(result!.position.y).toBe(savedSource.position.y);
+            expect(saved).toMatchObject({ connections: expect.arrayContaining([expect.objectContaining({ fromNodeId: savedSource.id, toNodeId: result!.id })]) });
+        }
+    } finally {
+        await deleteCanvasProject(request, project.id);
+    }
+});
+
 test("administrator Canvas child controls persist and independently gate image and video custom resolution", async ({ page, request }) => {
     const settingsResponse = await request.get("/api/admin/settings");
     expect(settingsResponse.ok()).toBe(true);

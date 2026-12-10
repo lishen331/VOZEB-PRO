@@ -2,9 +2,10 @@
 
 import { nanoid } from "nanoid";
 import { useCallback } from "react";
+import { discardCanvasVideoJobs } from "@/lib/canvas-video-job-runtime";
 
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
-import { resizeImageNodeToNaturalRatio } from "../utils/canvas-node-size";
+import { resizeImageNodeToNaturalRatio, resizeProcessedVideoNode } from "../utils/canvas-node-size";
 
 import { createCanvasNode } from "./canvas-page-elements";
 import { getGenerationCount } from "./canvas-page-utils";
@@ -17,6 +18,8 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
     const {
         clipboardRef,
         projectId,
+        userId,
+        message,
         updateProject,
         flushProjectSave,
         effectiveConfig,
@@ -67,60 +70,65 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
         [effectiveConfig.canvasImageCount, effectiveConfig.count, effectiveConfig.imageModel, effectiveConfig.model, effectiveConfig.size, getCanvasCenter],
     );
 
-    const deleteNodes = useCallback((ids: Set<string>) => {
-        if (!ids.size) return;
-        const allIds = new Set(ids);
-        nodesRef.current.forEach((node) => {
-            if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
-        });
-        setNodes((prev) => {
-            const next = prev.filter((node) => !allIds.has(node.id));
-            return next.map((node) => {
-                // 生成组 bookkeeping. Unlike storyboard groups (whose membership is
-                // re-validated on every read) a container's visible members have no
-                // self-healing path, so stale ids must be pruned here: drop a deleted
-                // member from its frame, and orphan members of a deleted frame.
-                if (node.metadata?.containerId && allIds.has(node.metadata.containerId)) {
-                    node = { ...node, metadata: { ...node.metadata, containerId: undefined } };
-                }
-                if (node.type === CanvasNodeType.Container) {
-                    const survivors = node.metadata?.containerChildIds?.filter((childId) => !allIds.has(childId));
-                    if (survivors?.length !== node.metadata?.containerChildIds?.length) {
-                        node = { ...node, metadata: { ...node.metadata, containerChildIds: survivors } };
-                    }
-                }
-                const childIds = node.metadata?.batchChildIds?.filter((childId) => !allIds.has(childId));
-                if (!node.metadata?.isBatchRoot || childIds?.length === node.metadata.batchChildIds?.length) return node;
-                const primaryImageId = childIds?.includes(node.metadata.primaryImageId || "") ? node.metadata.primaryImageId : childIds?.[0];
-                const primaryNode = next.find((item) => item.id === primaryImageId);
-                return {
-                    ...node,
-                    metadata: {
-                        ...node.metadata,
-                        batchChildIds: childIds,
-                        primaryImageId,
-                        content: primaryNode?.metadata?.content || node.metadata.content,
-                        naturalWidth: primaryNode?.metadata?.naturalWidth || node.metadata.naturalWidth,
-                        naturalHeight: primaryNode?.metadata?.naturalHeight || node.metadata.naturalHeight,
-                    },
-                };
+    const deleteNodes = useCallback(
+        (ids: Set<string>) => {
+            if (!ids.size) return;
+            const allIds = new Set(ids);
+            nodesRef.current.forEach((node) => {
+                if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
             });
-        });
-        setConnections((prev) => prev.filter((conn) => !allIds.has(conn.fromNodeId) && !allIds.has(conn.toNodeId)));
-        setSelectedNodeIds(new Set());
-        setSelectedConnectionId(null);
-        setHoveredNodeId((current) => (current && allIds.has(current) ? null : current));
-        setToolbarNodeId((current) => (current && allIds.has(current) ? null : current));
-        setDialogNodeId((current) => (current && allIds.has(current) ? null : current));
-        setEditingNodeId((current) => (current && allIds.has(current) ? null : current));
-        setInfoNodeId((current) => (current && allIds.has(current) ? null : current));
-        setCropNodeId((current) => (current && allIds.has(current) ? null : current));
-        setMaskEditNodeId((current) => (current && allIds.has(current) ? null : current));
-        setAngleNodeId((current) => (current && allIds.has(current) ? null : current));
-        setPreviewNodeId((current) => (current && allIds.has(current) ? null : current));
-        setRunningNodeId((current) => (current && allIds.has(current) ? null : current));
-        setContextMenu((current) => (current?.type === "node" && allIds.has(current.nodeId) ? null : current));
-    }, []);
+            const deletedJobs = new Set(nodesRef.current.filter((node) => allIds.has(node.id) && node.metadata?.videoProcessing && !node.metadata.content).map(({ id }) => id));
+            if (deletedJobs.size) void discardCanvasVideoJobs(userId, projectId, deletedJobs).catch(() => message.error("视频任务清理失败"));
+            setNodes((prev) => {
+                const next = prev.filter((node) => !allIds.has(node.id));
+                return next.map((node) => {
+                    // 生成组 bookkeeping. Unlike storyboard groups (whose membership is
+                    // re-validated on every read) a container's visible members have no
+                    // self-healing path, so stale ids must be pruned here: drop a deleted
+                    // member from its frame, and orphan members of a deleted frame.
+                    if (node.metadata?.containerId && allIds.has(node.metadata.containerId)) {
+                        node = { ...node, metadata: { ...node.metadata, containerId: undefined } };
+                    }
+                    if (node.type === CanvasNodeType.Container) {
+                        const survivors = node.metadata?.containerChildIds?.filter((childId) => !allIds.has(childId));
+                        if (survivors?.length !== node.metadata?.containerChildIds?.length) {
+                            node = { ...node, metadata: { ...node.metadata, containerChildIds: survivors } };
+                        }
+                    }
+                    const childIds = node.metadata?.batchChildIds?.filter((childId) => !allIds.has(childId));
+                    if (!node.metadata?.isBatchRoot || childIds?.length === node.metadata.batchChildIds?.length) return node;
+                    const primaryImageId = childIds?.includes(node.metadata.primaryImageId || "") ? node.metadata.primaryImageId : childIds?.[0];
+                    const primaryNode = next.find((item) => item.id === primaryImageId);
+                    return {
+                        ...node,
+                        metadata: {
+                            ...node.metadata,
+                            batchChildIds: childIds,
+                            primaryImageId,
+                            content: primaryNode?.metadata?.content || node.metadata.content,
+                            naturalWidth: primaryNode?.metadata?.naturalWidth || node.metadata.naturalWidth,
+                            naturalHeight: primaryNode?.metadata?.naturalHeight || node.metadata.naturalHeight,
+                        },
+                    };
+                });
+            });
+            setConnections((prev) => prev.filter((conn) => !allIds.has(conn.fromNodeId) && !allIds.has(conn.toNodeId)));
+            setSelectedNodeIds(new Set());
+            setSelectedConnectionId(null);
+            setHoveredNodeId((current) => (current && allIds.has(current) ? null : current));
+            setToolbarNodeId((current) => (current && allIds.has(current) ? null : current));
+            setDialogNodeId((current) => (current && allIds.has(current) ? null : current));
+            setEditingNodeId((current) => (current && allIds.has(current) ? null : current));
+            setInfoNodeId((current) => (current && allIds.has(current) ? null : current));
+            setCropNodeId((current) => (current && allIds.has(current) ? null : current));
+            setMaskEditNodeId((current) => (current && allIds.has(current) ? null : current));
+            setAngleNodeId((current) => (current && allIds.has(current) ? null : current));
+            setPreviewNodeId((current) => (current && allIds.has(current) ? null : current));
+            setRunningNodeId((current) => (current && allIds.has(current) ? null : current));
+            setContextMenu((current) => (current?.type === "node" && allIds.has(current.nodeId) ? null : current));
+        },
+        [message, projectId, userId],
+    );
 
     const deleteConnection = useCallback((connectionId: string) => {
         setConnections((prev) => prev.filter((conn) => conn.id !== connectionId));
@@ -128,12 +136,17 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
         setContextMenu((current) => (current?.type === "connection" && current.connectionId === connectionId ? null : current));
     }, []);
 
-    const handleImageDimensions = useCallback((nodeId: string, naturalWidth: number, naturalHeight: number) => {
+    const handleMediaDimensions = useCallback((nodeId: string, naturalWidth: number, naturalHeight: number) => {
         setNodes((prev) => {
             let changed = false;
             const next = prev.map((node) => {
-                if (node.id !== nodeId || node.type !== CanvasNodeType.Image) return node;
-                const resized = resizeImageNodeToNaturalRatio(node, naturalWidth, naturalHeight);
+                if (node.id !== nodeId) return node;
+                const resized =
+                    node.type === CanvasNodeType.Image
+                        ? resizeImageNodeToNaturalRatio(node, naturalWidth, naturalHeight)
+                        : node.type === CanvasNodeType.Video && node.metadata?.videoProcessing && node.metadata.content
+                          ? resizeProcessedVideoNode({ ...node, metadata: { ...node.metadata, naturalWidth, naturalHeight } })
+                          : node;
                 if (resized !== node) changed = true;
                 return resized;
             });
@@ -153,6 +166,7 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
     }, [cancelPendingConnectionCreate]);
 
     const clearCanvas = useCallback(() => {
+        void discardCanvasVideoJobs(userId, projectId).catch(() => message.error("视频任务清理失败"));
         setNodes([]);
         setConnections([]);
         updateProject(projectId, { nodes: [], connections: [] });
@@ -165,15 +179,17 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
         setRunningNodeId(null);
         deselectCanvas();
         setClearConfirmOpen(false);
-    }, [deselectCanvas, flushProjectSave, projectId, updateProject]);
+    }, [deselectCanvas, flushProjectSave, message, projectId, updateProject, userId]);
 
     const duplicateNode = useCallback((nodeId: string) => {
         const source = nodesRef.current.find((node) => node.id === nodeId);
         if (!source) return;
+        if (source.metadata?.videoProcessing && !source.metadata.content) return;
 
         const id = `${source.type}-${nanoid()}`;
         const next: CanvasNodeData = {
             ...source,
+            metadata: source.metadata?.videoProcessing ? { ...source.metadata, videoProcessing: undefined } : source.metadata,
             id,
             title: `${source.title} Copy`,
             position: { x: source.position.x + 36, y: source.position.y + 36 },
@@ -263,7 +279,7 @@ export function useCanvasNodeActions({ state, core }: { state: CanvasPageState; 
         createNode,
         deleteNodes,
         deleteConnection,
-        handleImageDimensions,
+        handleMediaDimensions,
         deselectCanvas,
         clearCanvas,
         duplicateNode,

@@ -14,12 +14,12 @@ import { CompactEmptyState } from "@/components/compact-empty-state";
 import { PromptDetailDialog } from "@/components/prompts/prompt-detail-dialog";
 import { usePromptPage } from "@/components/prompts/use-prompt-list";
 import { useCopyText } from "@/hooks/use-copy-text";
-import { useAssetStore } from "@/stores/use-asset-store";
+import { createMyPrompt } from "@/services/api/my-prompts";
 import { ALL_PROMPTS_OPTION, type Prompt } from "@/services/api/prompts";
 
 const PAGE_SIZE = 24;
 
-export default function PromptsPage() {
+export default function PromptsPage({ canSavePrompt }: { canSavePrompt: boolean }) {
     const { message } = App.useApp();
     const [titleKeyword, setTitleKeyword] = useState("");
     const [selectedTag, setSelectedTag] = useState(ALL_PROMPTS_OPTION);
@@ -29,7 +29,8 @@ export default function PromptsPage() {
     const [selectedPromptPreviewUrl, setSelectedPromptPreviewUrl] = useState("");
     const scrollContainerRef = useRef<HTMLElement | null>(null);
     const listStartRef = useRef<HTMLDivElement | null>(null);
-    const addAsset = useAssetStore((state) => state.addAsset);
+    const saving = useRef(new Set<string>());
+    const [savedIds, setSavedIds] = useState<string[]>([]);
     const copyText = useCopyText();
     const deferredKeyword = useDeferredValue(titleKeyword.trim());
     const {
@@ -76,12 +77,18 @@ export default function PromptsPage() {
         requestAnimationFrame(() => listStartRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
     };
 
-    const savePromptAsset = async (item: Prompt) => {
+    const savePrompt = async (item: Prompt) => {
+        if (saving.current.has(item.id) || savedIds.includes(item.id)) return;
+        saving.current.add(item.id);
         try {
-            await addAsset({ kind: "text", title: item.title, coverUrl: item.coverUrl, tags: item.tags, source: item.category, data: { content: item.prompt }, metadata: { source: "prompt-library", promptId: item.id, githubUrl: item.githubUrl || "" } });
-            message.success("已加入我的素材");
+            const { title, prompt, category, tags, coverUrl, preview } = item;
+            await createMyPrompt({ title, prompt, category, tags, coverUrl, preview });
+            setSavedIds((current) => [...current, item.id]);
+            message.success("已加入我的提示词");
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "素材保存失败");
+            message.error(error instanceof Error ? error.message : "提示词保存失败");
+        } finally {
+            saving.current.delete(item.id);
         }
     };
 
@@ -91,7 +98,7 @@ export default function PromptsPage() {
                 <div className="mx-auto w-full max-w-[1760px]">
                     <div>
                         <h1 className="text-xl font-semibold text-[var(--gm-text)] sm:text-2xl">提示词库</h1>
-                        <p className="mt-1.5 text-xs leading-5 text-[var(--gm-text-2)] sm:mt-2 sm:text-sm">浏览公共提示词，复制使用或保存到我的素材。</p>
+                        <p className="mt-1.5 text-xs leading-5 text-[var(--gm-text-2)] sm:mt-2 sm:text-sm">浏览公共提示词，复制使用或保存到我的提示词。</p>
                     </div>
 
                     <section className="mt-2.5 rounded-xl border border-[var(--gm-border)] bg-[var(--gm-surface)] p-2 sm:mt-6 sm:p-3.5">
@@ -138,9 +145,11 @@ export default function PromptsPage() {
                                             }}
                                             onCopy={() => copyText(item.prompt, "提示词已复制")}
                                             extraAction={
-                                                <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => savePromptAsset(item)}>
-                                                    加入我的素材
-                                                </Button>
+                                                canSavePrompt ? (
+                                                    <Button size="small" icon={<FolderPlus className="size-3.5" />} disabled={savedIds.includes(item.id)} onClick={() => void savePrompt(item)}>
+                                                        {savedIds.includes(item.id) ? "已加入我的提示词" : "加入我的提示词"}
+                                                    </Button>
+                                                ) : undefined
                                             }
                                         />
                                     </GammaReveal>
@@ -165,7 +174,8 @@ export default function PromptsPage() {
                     setSelectedPromptPreviewUrl("");
                 }}
                 onCopy={(prompt) => copyText(prompt, "提示词已复制")}
-                onSaveAsset={savePromptAsset}
+                onSavePrompt={canSavePrompt ? savePrompt : undefined}
+                saved={Boolean(selectedPrompt && savedIds.includes(selectedPrompt.id))}
             />
         </div>
     );
