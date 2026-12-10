@@ -52,12 +52,14 @@ interface GammaSidebarRowProps {
     href?: string;
     trailing?: ReactNode;
     layoutId?: string;
-    /** 站外入口：新标签页打开，不用 Next 的客户端路由 */
+    /** 站外入口：用原生 <a> 整页跳转，不用 Next 的客户端路由 */
     external?: boolean;
+    /** 站外入口是否新标签页打开；默认否，在当前标签页跳转 */
+    newTab?: boolean;
 }
 
 /** 侧栏里的一行：展开时图标 + 文字横排，收起时只剩图标，hover 出浮动提示 */
-export function GammaSidebarRow({ collapsed, icon, label, active = false, onClick, href, trailing, layoutId, external = false }: GammaSidebarRowProps) {
+export function GammaSidebarRow({ collapsed, icon, label, active = false, onClick, href, trailing, layoutId, external = false, newTab = false }: GammaSidebarRowProps) {
     const reduce = useReducedMotion();
     const className = cn(
         "group relative flex w-full rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gm-accent)]",
@@ -78,7 +80,7 @@ export function GammaSidebarRow({ collapsed, icon, label, active = false, onClic
     );
     if (href && external) {
         return (
-            <a href={href} target="_blank" rel="noopener noreferrer" aria-label={collapsed ? label : undefined} className={className}>
+            <a href={href} target={newTab ? "_blank" : undefined} rel={newTab ? "noopener noreferrer" : undefined} aria-label={collapsed ? label : undefined} className={className}>
                 {body}
             </a>
         );
@@ -171,6 +173,7 @@ export function GammaSidebar({ items, activeKey, collapsed, onToggle, onSelect, 
                                 label={item.label}
                                 href={item.href}
                                 external={item.external}
+                                newTab={item.newTab}
                                 trailing={item.badge ? <SidebarBadge>{item.badge}</SidebarBadge> : undefined}
                                 onClick={item.href ? undefined : () => onSelect?.(item.key)}
                                 icon={<GammaNavIcon name={item.icon} active={active} size={20} />}

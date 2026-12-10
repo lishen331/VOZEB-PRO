@@ -23,8 +23,10 @@ export type WorkspaceNavItem = {
     group: WorkspaceNavGroup;
     /** 文字右侧的小角标，例如「无限画布 3.0」的 3.0 */
     badge?: string;
-    /** 站外入口：新标签页打开，不走 Next 路由 */
+    /** 站外入口：用原生 <a> 整页跳转，不走 Next 客户端路由 */
     external?: boolean;
+    /** 站外入口是否新标签页打开；默认否，在当前标签页跳转 */
+    newTab?: boolean;
 };
 
 type Entry = { slug: string; label: string; icon: GammaNavIconName; group: WorkspaceNavGroup };
@@ -73,7 +75,7 @@ export function workspaceNavItems({ schoolContext = null, featureModules, menuPe
     // 无限画布 3.0 指向 oac，和「无限画布」共用同一套模块开关与角色菜单权限：
     // 没有 canvas 权限时连入口都不出现，用户不会先跳到 oac 再被拦。
     if (oacCanvasHref && allowed.has("canvas")) {
-        const entry: WorkspaceNavItem = { key: "canvas-3", label: "无限画布", badge: "3.0", icon: "canvas", href: oacCanvasHref, group: "create", external: true };
+        const entry: WorkspaceNavItem = { key: "canvas-3", label: "无限画布", badge: "3.0", icon: "canvas", href: oacCanvasHref, group: "create", external: true, newTab: false };
         // 紧跟在无限画布后面；后台关掉无限画布时退到创作组末尾，不要孤零零落到资产组之后
         let insertAt = visible.findIndex((item) => item.key === "canvas") + 1;
         if (insertAt === 0) insertAt = visible.reduce((last, item, index) => (item.group === "create" ? index + 1 : last), 0);

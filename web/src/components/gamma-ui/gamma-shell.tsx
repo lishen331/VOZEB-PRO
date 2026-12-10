@@ -18,8 +18,10 @@ export interface GammaRailItem {
     group: string;
     /** 文字右侧的小角标，例如「无限画布 3.0」的 3.0 */
     badge?: string;
-    /** 站外入口：新标签页打开 */
+    /** 站外入口：用原生 <a> 整页跳转 */
     external?: boolean;
+    /** 站外入口是否新标签页打开；默认否，在当前标签页跳转 */
+    newTab?: boolean;
 }
 
 const RAIL_WIDTH = { collapsed: 76, expanded: 208 } as const;
