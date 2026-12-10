@@ -56,6 +56,28 @@ test.beforeEach(async ({ page }) => {
     await page.route("https://raw.githubusercontent.com/csyqlz/VOZEB-PRO/main/VERSION", (route) => route.fulfill({ contentType: "text/plain", body: "0.8.27" }));
 });
 
+test("我的提示词可复制和删除，无需加入素材", async ({ page, request }) => {
+    const title = `个人提示词-${randomUUID().slice(0, 8)}`;
+    const created = await request.post("/api/my-prompts", { data: { title, prompt: "个人提示词正文" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { prompt } = await created.json();
+    try {
+        await page.goto("/prompts?tab=mine");
+        const row = page.getByRole("row").filter({ hasText: title });
+        await expect(row).toBeVisible();
+        await expect(row.getByRole("button", { name: "加入我的素材", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "添加提示词", exact: true })).toBeVisible();
+        await expect(page.getByText("保存自己的提示词记录，方便随时复制使用。", { exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "复制提示词", exact: true }).click();
+        await expect(page.getByText("提示词已复制", { exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "删除提示词", exact: true }).click();
+        await page.getByRole("button", { name: "删除", exact: true }).click();
+        await expect(row).toHaveCount(0);
+    } finally {
+        await request.delete(`/api/my-prompts/${prompt.id}`);
+    }
+});
+
 test("公共提示词收藏可在我的素材中查询", async ({ page, request }) => {
     const key = `收藏-${randomUUID().slice(0, 8)}`;
     const content = "公共提示词收藏正文";
