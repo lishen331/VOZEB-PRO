@@ -44,17 +44,6 @@ describe("library asset file provider", () => {
         await expect(getLibraryAsset("user-one", "two")).resolves.toMatchObject({ title: "商品标题" });
     });
 
-    it("only includes this account's saved public prompts as text in my assets", async () => {
-        const saved = (id: string) => ({ ...textAsset(id, "收藏提示词"), metadata: { source: "prompt-library" } });
-        await createLibraryAsset("user-one", saved("own"));
-        await createLibraryAsset("user-one", textAsset("legacy", "旧文本"));
-        await createLibraryAsset("user-two", saved("other"));
-
-        const query = { page: 1, pageSize: 1, kind: "text" as const };
-        await expect(listLibraryAssetPage("user-one", { ...query, view: "my-assets" })).resolves.toMatchObject({ total: 1, items: [{ id: "own" }] });
-        await expect(listLibraryAssetPage("user-one", query)).resolves.toMatchObject({ total: 2 });
-    });
-
     it("filters short-drama material libraries without exposing unrelated assets", async () => {
         await createLibraryAsset("user-one", { ...textAsset("character", "角色甲"), tags: ["短剧", "角色"] });
         await createLibraryAsset("user-one", { ...textAsset("scene", "场景甲"), metadata: { dramaAssetType: "scene" } });
@@ -83,7 +72,7 @@ describe("library asset file provider", () => {
         expect(statement).toContain("WHERE user_id = $1");
         expect(statement).toContain("ORDER BY updated_at DESC, id ASC");
         expect(statement).toContain("LIMIT $5 OFFSET $6");
-        expect(params).toEqual(["user-one", "text", "品牌", "%品牌%", 5, 5, null, null, "", false]);
+        expect(params).toEqual(["user-one", "text", "品牌", "%品牌%", 5, 5, null, null, ""]);
     });
 
     it("prevents the unbounded asset reader from querying PostgreSQL", async () => {

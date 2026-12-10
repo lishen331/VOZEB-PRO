@@ -325,6 +325,15 @@ export function VozebProCanvasPage({ executionProfile }: { executionProfile?: "o
         },
         [],
     );
+    const openedRemixProject = useRef<string | null>(null);
+    useEffect(() => {
+        if (!projectLoaded || openedRemixProject.current === projectId) return;
+        const nodeId = new URLSearchParams(window.location.search).get("node");
+        if (!nodeId || !nodes.some((node) => node.id === nodeId && node.type === CanvasNodeType.Image)) return;
+        openedRemixProject.current = projectId;
+        setSelectedNodeIds(new Set([nodeId]));
+        setDialogNodeId(nodeId);
+    }, [nodes, projectId, projectLoaded, setDialogNodeId, setSelectedNodeIds]);
     const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
     const hiddenCanvasNodeIds = useMemo(() => new Set(nodes.filter((node) => isHiddenBatchChild(node, nodesById, collapsingBatchIds) || isHiddenCanvasGroupMember(node, nodesById)).map((node) => node.id)), [collapsingBatchIds, nodes, nodesById]);
     const handleNodeHoverStart = useCallback(

@@ -36,7 +36,7 @@ export function PromptHub({ canViewMine, canViewPublic }: { canViewMine: boolean
                     </button>
                 </div>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-hidden">{activeKey === "mine" ? <MyPromptsPage /> : <PublicPromptsPage />}</div>
+            <div className="min-h-0 flex-1 overflow-hidden">{activeKey === "mine" ? <MyPromptsPage /> : <PublicPromptsPage canSavePrompt={canViewMine} />}</div>
         </div>
     );
 }

@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getPublicWorkPreview, publicWorkPublicationsApi, recordPublicWorkPublicationView, type PublicWorkPublication } from "@/services/api/work-publications";
-import { createAgentPromptHref } from "@/lib/create-agent-prompt";
+import { WorkRemixButton } from "./work-remix-button";
 import { userAvatarFallback } from "@/lib/user-avatar";
 import { PublicWorkCommunityActions } from "./public-work-community-actions";
 import { PublicWorkMediaBrowser } from "./public-work-media-browser";
@@ -115,7 +115,6 @@ export function PublicWorkPreviewModal({
         [work],
     );
     const hasPublicPrompt = Boolean(work?.publicPrompt.trim());
-    const remixHref = createAgentPromptHref(work?.publicPrompt || "");
     const official = work?.publicationOrigin === "official";
     const authorUsername = official ? undefined : work?.authorUsername;
     const authorIdentity = work ? (
@@ -287,12 +286,10 @@ export function PublicWorkPreviewModal({
                                             ) : null}
                                         </div>
                                         {canRemix && !onUsePrompt && work.sourceType === "media" ? (
-                                            <a
-                                                href={remixHref}
+                                            <WorkRemixButton
+                                                slug={work.slug}
                                                 className="gm-btn-primary mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[var(--gm-radius)] border border-transparent bg-[image:var(--gm-gradient)] px-4 text-sm font-semibold !text-white shadow-[var(--gm-glow-blue)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gm-accent)]"
-                                            >
-                                                <Sparkles className="size-4" /> 做同款
-                                            </a>
+                                            />
                                         ) : null}
                                     </div>
                                 ) : null}

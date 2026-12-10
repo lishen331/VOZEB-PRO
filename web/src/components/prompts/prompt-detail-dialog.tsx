@@ -9,7 +9,21 @@ import { LazyMediaImage } from "@/components/media/lazy-media-image";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { formatPromptDate, type Prompt } from "@/services/api/prompts";
 
-export function PromptDetailDialog({ prompt, previewUrl, onClose, onCopy, onSaveAsset }: { prompt: Prompt | null; previewUrl?: string; onClose: () => void; onCopy: (prompt: string) => void; onSaveAsset?: (prompt: Prompt) => void }) {
+export function PromptDetailDialog({
+    prompt,
+    previewUrl,
+    onClose,
+    onCopy,
+    onSavePrompt,
+    saved,
+}: {
+    prompt: Prompt | null;
+    previewUrl?: string;
+    onClose: () => void;
+    onCopy: (prompt: string) => void;
+    onSavePrompt?: (prompt: Prompt) => void;
+    saved?: boolean;
+}) {
     return (
         <>
             <Modal title={prompt?.title} open={Boolean(prompt)} onCancel={onClose} footer={null} width={1000}>
@@ -46,9 +60,9 @@ export function PromptDetailDialog({ prompt, previewUrl, onClose, onCopy, onSave
                                     <Button type="primary" icon={<Copy className="size-4" />} onClick={() => onCopy(prompt.prompt)}>
                                         复制提示词
                                     </Button>
-                                    {onSaveAsset ? (
-                                        <Button icon={<FolderPlus className="size-4" />} onClick={() => onSaveAsset(prompt)}>
-                                            加入我的素材
+                                    {onSavePrompt ? (
+                                        <Button icon={<FolderPlus className="size-4" />} disabled={saved} onClick={() => onSavePrompt(prompt)}>
+                                            {saved ? "已加入我的提示词" : "加入我的提示词"}
                                         </Button>
                                     ) : null}
                                 </Space>
