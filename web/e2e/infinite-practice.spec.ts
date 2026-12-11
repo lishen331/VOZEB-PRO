@@ -6,15 +6,18 @@ import type { AuthSettings } from "../src/lib/auth/store-types";
 
 const baseURL = `http://127.0.0.1:${Number(process.env.VOZEB_PRO_E2E_PORT || 3100)}`;
 const tools = [
-    ["director-desk", "选择一个导演台开始摆场景"],
-    ["multi-angle", "多角度练习"],
-    ["reverse-prompt", "反推提示词"],
+    ["storyboard", "剧情/场景推演"],
+    ["reverse-prompt", "图片反推提示词"],
+    ["video-reverse-prompt", "视频反推提示词"],
     ["local-edit", "局部编辑"],
     ["expression-reference", "表情参考"],
+    ["image-lighting", "图片打光"],
+    ["multi-angle", "多角度练习"],
+    ["director-desk", "选择一个导演台开始摆场景"],
     ["ai-outpainting", "AI 扩图"],
 ] as const;
 
-test("学校账号可打开六个练习工具，旧超分直链仍可使用", async ({ browser, page }, testInfo) => {
+test("学校账号可打开练习工具，旧超分直链仍可使用", async ({ browser, page }, testInfo) => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 10);
     const username = `newtools_${suffix}`;
     const response = await page.request.post("/api/admin/schools", {
@@ -25,7 +28,23 @@ test("学校账号可打开六个练习工具，旧超分直链仍可使用", as
     try {
         const toolPage = await context.newPage();
         await toolPage.goto("/practice");
-        await expect(toolPage.locator('[data-practice-tool="super-resolution"]')).toHaveCount(0);
+        const cards = toolPage.locator("[data-practice-tool]");
+        await expect(toolPage.getByText("9 项专项练习，各自进入独立练习页面", { exact: true })).toBeVisible();
+        await expect(cards).toHaveCount(tools.length);
+        await expect(cards.nth(4)).toContainText("标签参考");
+        await expect.poll(() => cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-practice-tool")))).toEqual(tools.map(([slug]) => slug));
+        const grid = await cards.evaluateAll((nodes) => {
+            const parent = nodes[0].parentElement!;
+            const positions = nodes.map((node) => node.getBoundingClientRect());
+            return {
+                display: getComputedStyle(parent).display,
+                columnCount: new Set(positions.map(({ x }) => x)).size,
+                rowCount: new Set(positions.map(({ y }) => y)).size,
+                fits: positions.every(({ left, right, width }) => left >= 0 && right <= window.innerWidth && width > 0) && document.documentElement.scrollWidth <= window.innerWidth,
+            };
+        });
+        const desktop = testInfo.project.name === "chromium";
+        expect(grid).toEqual({ display: "grid", columnCount: desktop ? 3 : 1, rowCount: desktop ? 3 : 9, fits: true });
         for (const [slug, heading] of tools) {
             await toolPage.goto("/practice");
             await toolPage.locator(`[data-practice-tool="${slug}"]`).click();

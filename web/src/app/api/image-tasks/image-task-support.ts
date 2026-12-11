@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getAuthSettings, type GenerationPointMultipliers } from "@/lib/auth/store";
 import { imageTaskPointMultiplier } from "@/lib/image-generation-params";
 import { buildImageTaskPrompt } from "@/lib/image-reference-prompt";
+import { IMAGE_LIGHTING_TOOL } from "@/lib/practice-image-lighting";
 import { dedupeImageResults } from "@/lib/image-result-dedupe";
 import { configureServerProxyDispatcher } from "@/lib/server/proxy-dispatcher";
 import { fetchInternalApi, isInternalApiBaseUrl, resolveInternalOrigin } from "@/lib/server/internal-origin";
@@ -869,7 +870,7 @@ export async function buildImageEditFormData(task: ImageTask, quality: string | 
     formData.set("prompt", task.upstreamPrompt || buildImageTaskPrompt(task));
     if (task.config.outputMode !== "layers") formData.set("n", "1");
     const wcapis = task.config.advancedConfig?.protocol === "wcapis-gpt-image";
-    if (includeCompatibilityFields && !wcapis) formData.set("response_format", responseFormat);
+    if (includeCompatibilityFields && !wcapis && task.practiceImageTool !== IMAGE_LIGHTING_TOOL) formData.set("response_format", responseFormat);
     if (includeCompatibilityFields || wcapis) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
     if (quality) formData.set("quality", quality);
     if (requestSize) formData.set("size", requestSize);

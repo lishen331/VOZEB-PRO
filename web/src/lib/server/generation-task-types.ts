@@ -13,7 +13,7 @@ export type StoredTaskBilling = {
     refunded: boolean;
 };
 
-export type PracticeImageTool = "reverse-prompt" | "reverse-prompt-trial" | "multi-angle" | "local-edit" | "expression-reference" | "ai-outpainting" | "storyboard" | "video-reverse-prompt";
+export type PracticeImageTool = "reverse-prompt" | "reverse-prompt-trial" | "multi-angle" | "local-edit" | "expression-reference" | "ai-outpainting" | "image-lighting" | "storyboard" | "video-reverse-prompt";
 
 export type GenerationTaskContext = {
     conversationId?: string;

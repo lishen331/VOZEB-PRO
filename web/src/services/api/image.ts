@@ -64,7 +64,7 @@ export type ImageGenerationResult = {
     upstreamPrompt?: string;
 };
 
-const IMAGE_TASK_POLL_INTERVAL_MS = 1800;
+export const IMAGE_TASK_POLL_INTERVAL_MS = 1800;
 const IMAGE_TASK_TIMEOUT_MS = 30 * 60 * 1000;
 
 export class ImageGenerationTaskTerminalError extends Error {

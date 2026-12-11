@@ -379,7 +379,7 @@ function supportsPracticeImageOperation(candidate: ResolvedLogicalModel, tool: P
     if (tool === "reverse-prompt" || tool === "video-reverse-prompt") return candidate.capabilityProfile?.supportsImageInput === true;
     if (tool === "reverse-prompt-trial") return !/(?:^|\/)images\/edits\/?$/i.test(advanced?.createPath || "");
     if (advanced?.supportsReferenceImage !== true || candidate.capabilityProfile?.supportsReferenceImage === false) return false;
-    if (tool === "multi-angle" || tool === "expression-reference") return true;
+    if (tool === "multi-angle" || tool === "expression-reference" || tool === "image-lighting") return true;
     if (tool === "local-edit") return supportsPracticeMaskEdit(config) || supportsPracticeReferenceLocalEdit(config);
     if (tool === "ai-outpainting") return supportsPracticeMaskEdit(config) || supportsPracticeReferenceOutpainting(config);
     return false;

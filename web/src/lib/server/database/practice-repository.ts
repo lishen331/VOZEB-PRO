@@ -17,7 +17,7 @@ export class PracticeRepository {
             ), image_completions AS (
                 SELECT task_id AS id FROM generation_logs
                 WHERE user_id = $1 AND school_id = $2 AND kind = 'image' AND status = 'success'
-                  AND practice_image_tool IN ('local-edit', 'expression-reference', 'ai-outpainting') AND task_id IS NOT NULL
+                  AND practice_image_tool IN ('local-edit', 'expression-reference', 'ai-outpainting', 'image-lighting') AND task_id IS NOT NULL
                 UNION
                 SELECT task.id FROM generation_tasks task
                 WHERE task.user_id = $1 AND task.school_id = $2 AND task.task_type = 'image' AND task.status = 'success'

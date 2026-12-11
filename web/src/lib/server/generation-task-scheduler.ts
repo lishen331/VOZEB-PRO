@@ -33,7 +33,7 @@ export type GenerationTaskLease = Pick<
 export type GenerationTaskSchedulePatch = Partial<
     Pick<GenerationTaskLease, "executionPhase" | "upstreamTaskId" | "upstreamRequestId" | "channelId" | "provider" | "queryPath" | "submittedAt" | "nextPollAt" | "lastPollAt" | "lastUpstreamStatus" | "resultPayload">
 >;
-type GenerationTaskScheduleOptions = { cancellation?: boolean; resetUpstreamIdentity?: boolean };
+type GenerationTaskScheduleOptions = { cancellation?: boolean; resetUpstreamIdentity?: boolean; onlyUnscheduled?: boolean };
 
 // Drama Lab workflow parents are persisted as render tasks. They use the
 // same lease/heartbeat machinery as media tasks, while their domain executor
@@ -74,9 +74,10 @@ async function scheduleGenerationTaskCore(type: GenerationTaskType, id: string, 
                  upstream_request_id = COALESCE($14, upstream_request_id)
              WHERE id = $1 AND task_type = $2
                AND ($13::boolean OR status <> 'cancelled' OR execution_phase NOT IN ('cancel_requested', 'cancel_polling'))
+               AND ($15::boolean = false OR (status = 'pending' AND execution_phase = 'created' AND next_poll_at IS NULL))
              RETURNING *`,
             // D6: upstream_request_id 作为 $14 追加在末尾，不移动任何既有位置参数下标。
-            [...scheduleValues(id, type, normalized), options.cancellation === true, normalized.upstreamRequestId || null],
+            [...scheduleValues(id, type, normalized), options.cancellation === true, normalized.upstreamRequestId || null, options.onlyUnscheduled === true],
         );
         return result.rows[0] ? mapLease(result.rows[0]) : null;
     }
@@ -85,6 +86,7 @@ async function scheduleGenerationTaskCore(type: GenerationTaskType, id: string, 
         const next = tasks.map((task) => {
             if (task.id !== id || task.type !== type) return task;
             if (!canApplySchedulePatch(task, options)) return task;
+            if (options.onlyUnscheduled && (task.status !== "pending" || task.executionPhase !== "created" || task.nextPollAt != null)) return task;
             const updated = applyPatch(task, normalized);
             result = toLease(updated);
             return updated;
