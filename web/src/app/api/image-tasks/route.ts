@@ -1,8 +1,10 @@
 import { OUTPAINTING_TITLE, readOutpaintingSnapshot } from "@/lib/practice-outpainting";
+import { IMAGE_LIGHTING_TOOL, readLightingSettings, type LightingSnapshot } from "@/lib/practice-image-lighting";
 import { supportsOutpaintingOutput } from "@/lib/server/practice-image-capabilities";
 import { readExpressionSelection } from "@/lib/practice-expression-learning";
 import { requestPublicOrigin } from "./image-task-reference-urls";
 import { after, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 
 import { readJsonBody } from "@/lib/auth/request";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -166,8 +168,35 @@ export async function POST(request: Request) {
         throw error;
     }
     const trustedPractice = isTrustedPracticeTaskRequest(request, currentUser.id, resolvedBody.context);
+    const lightingInput = resolvedBody.practiceLighting as Partial<LightingSnapshot> | undefined;
+    const lightingSettings = readLightingSettings(lightingInput?.settings);
+    const lightingSource = lightingInput?.sourceUrl;
+    const isLighting = trustedPractice && resolvedBody.context?.practiceImageTool === IMAGE_LIGHTING_TOOL;
+    const practiceLighting =
+        isLighting &&
+        lightingSettings &&
+        typeof lightingSource === "string" &&
+        /^\/api\/(?:reference-assets|generation-log-assets)\/permanent\//.test(lightingSource) &&
+        resolvedBody.kind === "edit" &&
+        resolvedBody.source === "practice" &&
+        resolvedBody.references?.length === 1 &&
+        resolvedBody.references[0]?.url === lightingSource &&
+        !resolvedBody.mask
+            ? { settings: lightingSettings, sourceUrl: lightingSource }
+            : null;
+    if ((isLighting || lightingInput !== undefined) && (!practiceLighting || headerRequestId)) return NextResponse.json({ error: "打光任务参数无效" }, { status: 400 });
     const requestId = headerRequestId || resolvedBody.context?.clientRequestId?.trim();
-    if (!headerRequestId && requestId) {
+    const lightingSchoolId = resolvedBody.context?.schoolId;
+    if (practiceLighting && (!requestId || !lightingSchoolId)) return NextResponse.json({ error: "打光任务缺少练习身份" }, { status: 400 });
+    const lightingTaskId = practiceLighting
+        ? `lighting-${createHash("sha256")
+              .update(JSON.stringify([currentUser.id, lightingSchoolId, requestId]))
+              .digest("hex")}`
+        : undefined;
+    if (lightingTaskId) {
+        const existing = await getImageTask(lightingTaskId);
+        if (existing) return sameLightingRequest(existing, practiceLighting) ? queueLightingTask(request, existing) : lightingRequestConflict();
+    } else if (!headerRequestId && requestId) {
         const existing = await getStoredGenerationTaskByRequest<ImageTask>(
             "image",
             currentUser.id,
@@ -227,7 +256,11 @@ export async function POST(request: Request) {
         const prompt = (resolvedBody.prompt || "").trim();
         const kind = resolvedBody.kind === "edit" ? "edit" : "generation";
         if (!prompt) return NextResponse.json({ error: "任务参数不完整" }, { status: 400 });
-        if (!configs.length) return NextResponse.json({ error: trustedContext.practiceImageTool ? "无限练习图片池没有支持本次操作的模型" : "任务参数不完整" }, { status: trustedContext.practiceImageTool ? 503 : 400 });
+        if (!configs.length)
+            return NextResponse.json(
+                { error: trustedContext.practiceImageTool ? "无限练习图片池没有支持本次操作的模型" : "任务参数不完整", ...(practiceLighting ? { submissionRejected: true } : {}) },
+                { status: trustedContext.practiceImageTool ? 503 : 400 },
+            );
 
         if (!trustedContext.practiceImageTool) {
             // 检查是否有健康的模型候选；无限练习只看已解析的工作流候选，不再回查逻辑模型
@@ -271,31 +304,36 @@ export async function POST(request: Request) {
         if (!compatibleConfigs.some((item) => !item.overflow))
             return NextResponse.json({ error: practiceOutpainting ? "无限练习图片池没有支持蒙版和所选比例、分辨率的扩图模型" : GENERATION_UNAVAILABLE_MESSAGE }, { status: practiceOutpainting ? 503 : 400 });
         const attemptConfigs = trustedContext.practiceImageTool ? compatibleConfigs.filter((item) => !isChannelRuntimeCooling(item.channelId, "image")) : compatibleConfigs;
-        if (trustedContext.practiceImageTool && !attemptConfigs.length) return NextResponse.json({ error: "符合条件的练习渠道暂不可用，请稍后重试" }, { status: 503 });
+        if (trustedContext.practiceImageTool && !attemptConfigs.length) return NextResponse.json({ error: "符合条件的练习渠道暂不可用，请稍后重试", ...(practiceLighting ? { submissionRejected: true } : {}) }, { status: 503 });
         const config = attemptConfigs[0];
         if (executionProfile === "open-source-practice" && !trustedContext.practiceImageTool) trustedContext = { ...trustedContext, ...workflowTaskContextForChannel(config, trustedContext.businessCode, trustedContext) };
         if (config.outputMode === "layers" && (kind !== "edit" || references.length !== 1)) {
             return NextResponse.json({ error: "电商分层需要且只能使用一张源图" }, { status: 400 });
         }
         const practiceExpression = trustedPractice && kind === "edit" && resolvedBody.source === "practice" && resolvedBody.title === "表情参考" ? readExpressionSelection(resolvedBody.practiceExpression) : null;
-        const task = await createImageTask({
-            ...(practiceExpression ? { practiceExpression } : {}),
-            ...(practiceOutpainting ? { practiceOutpainting } : {}),
-            ...trustedContext,
-            userId: currentUser.id,
-            username: currentUser.username,
-            displayName: currentUser.displayName,
-            kind,
-            source: isGenerationSource(resolvedBody.source) ? resolvedBody.source : "image-workbench",
-            title: typeof resolvedBody.title === "string" ? resolvedBody.title : "",
-            config,
-            candidateConfigs: attemptConfigs.slice(1),
-            prompt,
-            references,
-            ...(executionProfile === "open-source-practice" && trustedPractice && resolvedBody.input && typeof resolvedBody.input === "object" && !Array.isArray(resolvedBody.input) ? { workflowInput: resolvedBody.input } : {}),
-            referenceRoles: resolvedBody.referenceRoles,
-            mask: resolvedBody.mask?.dataUrl || resolvedBody.mask?.url || resolvedBody.mask?.remoteUrl || resolvedBody.mask?.serverUrl ? resolvedBody.mask : undefined,
-        });
+        const task = await createImageTask(
+            {
+                ...(practiceExpression ? { practiceExpression } : {}),
+                ...(practiceOutpainting ? { practiceOutpainting } : {}),
+                ...(practiceLighting ? { practiceLighting } : {}),
+                ...trustedContext,
+                userId: currentUser.id,
+                username: currentUser.username,
+                displayName: currentUser.displayName,
+                kind,
+                source: isGenerationSource(resolvedBody.source) ? resolvedBody.source : "image-workbench",
+                title: typeof resolvedBody.title === "string" ? resolvedBody.title : "",
+                config,
+                candidateConfigs: attemptConfigs.slice(1),
+                prompt,
+                references,
+                ...(executionProfile === "open-source-practice" && trustedPractice && resolvedBody.input && typeof resolvedBody.input === "object" && !Array.isArray(resolvedBody.input) ? { workflowInput: resolvedBody.input } : {}),
+                referenceRoles: resolvedBody.referenceRoles,
+                mask: resolvedBody.mask?.dataUrl || resolvedBody.mask?.url || resolvedBody.mask?.remoteUrl || resolvedBody.mask?.serverUrl ? resolvedBody.mask : undefined,
+            },
+            lightingTaskId,
+        );
+        if (practiceLighting) return sameLightingRequest(task, practiceLighting) ? queueLightingTask(request, task) : lightingRequestConflict();
         await linkStoredGenerationTask("image", task.id, trustedContext);
         const cookie = request.headers.get("cookie") || "";
         const origin = resolveInternalOrigin(resolvePublicRequestOrigin(request));
@@ -315,6 +353,38 @@ export async function POST(request: Request) {
     if (response) return response;
     const retryAfter = await generationCapacityRetryAfterSeconds(currentUser.id, "image", 10 * 60 * 1000);
     return NextResponse.json({ error: "当前用户生图任务已达到并发上限，请稍后再试" }, { status: 429, ...(retryAfter ? { headers: { "Retry-After": String(retryAfter) } } : {}) });
+}
+
+function sameLightingRequest(task: ImageTask, snapshot: LightingSnapshot | null) {
+    return Boolean(snapshot && task.practiceImageTool === IMAGE_LIGHTING_TOOL && task.practiceLighting?.sourceUrl === snapshot.sourceUrl && JSON.stringify(readLightingSettings(task.practiceLighting.settings)) === JSON.stringify(snapshot.settings));
+}
+
+function lightingRequestConflict() {
+    return NextResponse.json({ error: "同一打光请求的原图或参数已变化，请重新提交" }, { status: 409 });
+}
+
+async function queueLightingTask(request: Request, task: ImageTask) {
+    if (task.status === "pending") {
+        const scheduled = await scheduleGenerationTask(
+            "image",
+            task.id,
+            {
+                executionPhase: "queued",
+                channelId: task.config.channelId,
+                provider: task.config.advancedConfig?.protocol || task.config.apiFormat,
+                nextPollAt: Date.now(),
+                lastUpstreamStatus: "queued",
+            },
+            { onlyUnscheduled: true },
+        );
+        if (scheduled) {
+            const publicOrigin = requestPublicOrigin(request);
+            const origin = resolveInternalOrigin(publicOrigin);
+            const cookie = request.headers.get("cookie") || "";
+            after(() => runGenerationTaskRecoveryBatch({ origin, publicOrigin, cookie, limit: 1, taskIds: [task.id] }));
+        }
+    }
+    return NextResponse.json({ task: publicTask(task), ...(task.status === "pending" ? { queued: true } : {}) });
 }
 
 function resolveCanvasLayerGrant(body: CreateImageTaskBody, userId: string) {

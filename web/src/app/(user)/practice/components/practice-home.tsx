@@ -8,12 +8,12 @@ import { GammaStatCard } from "@/components/gamma-ui/gamma-cards";
 import { GammaBadge } from "@/components/gamma-ui/gamma-controls";
 import { GammaStagger, GammaStaggerItem } from "@/components/gamma-ui/gamma-motion";
 import { SUBJECT_ACCENT, type SubjectAccent } from "@/components/gamma-ui/gamma-subjects";
-import { Box, Brush, Camera, Clapperboard, Cuboid, Film, Image as ImageIcon, Maximize2, Mic2, PanelsTopLeft, Plus, ScanFace, ScrollText, UserRound, type LucideIcon, Sparkles, WandSparkles, ArrowRight } from "lucide-react";
+import { Box, Brush, Camera, Clapperboard, Cuboid, Film, Image as ImageIcon, Maximize2, Mic2, PanelsTopLeft, Plus, ScanFace, ScrollText, Sun, UserRound, type LucideIcon, Sparkles, WandSparkles, ArrowRight } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import type { PracticeModuleKind, PracticeProjectKind } from "@/lib/practice-domain";
 import type { IpReference } from "@/lib/ip-library-domain";
-import { PRACTICE_IMAGE_TOOL_ENTRIES } from "@/lib/practice-image-tools";
+import { PRACTICE_IMAGE_TOOL_ENTRIES, type PracticeImageToolId } from "@/lib/practice-image-tools";
 import { STORYBOARD_PATH, STORYBOARD_TITLE } from "@/lib/practice-storyboard";
 import { VIDEO_REVERSE_PATH, VIDEO_REVERSE_TITLE, VIDEO_REVERSE_TOOL } from "@/lib/practice-video-reverse";
 import { GuideLink } from "@/components/onboarding/guide-link";
@@ -46,7 +46,7 @@ export const PRACTICE_SINGLE_ENTRY = { title: "单项练习", description: "角�
  * 本地和 AI 工具各沿用自己的执行链路。
  */
 const practiceToolEntries: Array<{
-    id: "director-desk" | "multi-angle" | "reverse-prompt" | "local-edit" | "expression-reference" | "super-resolution" | "ai-outpainting" | "storyboard" | typeof VIDEO_REVERSE_TOOL;
+    id: "director-desk" | "multi-angle" | PracticeImageToolId | "storyboard" | typeof VIDEO_REVERSE_TOOL;
     title: string;
     description: string;
     icon: LucideIcon;
@@ -92,12 +92,13 @@ const practiceToolEntries: Array<{
     },
     ...PRACTICE_IMAGE_TOOL_ENTRIES.filter((tool) => tool.id !== "super-resolution").map((tool) => ({
         ...tool,
-        icon: tool.id === "reverse-prompt" ? WandSparkles : tool.id === "local-edit" ? Brush : tool.id === "expression-reference" ? ScanFace : Maximize2,
+        title: tool.id === "expression-reference" ? "标签参考" : tool.title,
+        icon: tool.id === "reverse-prompt" ? WandSparkles : tool.id === "local-edit" ? Brush : tool.id === "expression-reference" ? ScanFace : tool.id === "image-lighting" ? Sun : Maximize2,
         accent: tool.id === "reverse-prompt" ? ("blue" as const) : tool.id === "local-edit" ? ("cyan" as const) : tool.id === "expression-reference" ? ("violet" as const) : ("teal" as const),
     })),
 ];
 
-const practiceToolOrder = ["storyboard", "reverse-prompt", "director-desk", "multi-angle", "expression-reference", "local-edit", "ai-outpainting", VIDEO_REVERSE_TOOL];
+const practiceToolOrder = ["storyboard", "reverse-prompt", VIDEO_REVERSE_TOOL, "local-edit", "expression-reference", "image-lighting", "multi-angle", "director-desk", "ai-outpainting"];
 export const PRACTICE_TOOL_ENTRIES = practiceToolEntries.sort((a, b) => practiceToolOrder.indexOf(a.id) - practiceToolOrder.indexOf(b.id));
 
 export const PRACTICE_MODULES: Array<{ module: PracticeModuleKind; title: string; description: string; icon: LucideIcon; accent: SubjectAccent }> = [
@@ -262,7 +263,7 @@ export default function PracticeHome() {
                 {/* 六类模块合并为单项练习入口，后台隐藏状态仍决定是否展示 */}
                 {moduleCards.length ? (
                     <section className="mt-10" aria-labelledby="practice-modules-heading">
-                        <SectionHeading id="practice-modules-heading" title="单项练习" hint="六类专项能力，各自进入独立练习页面" />
+                        <SectionHeading id="practice-modules-heading" title="单项练习" hint={`${PRACTICE_TOOL_ENTRIES.length} 项专项练习，各自进入独立练习页面`} />
                         <div className="mt-1.5">
                             <GuideLink section="agent" label="第一次用？看练习入门说明" />
                         </div>
