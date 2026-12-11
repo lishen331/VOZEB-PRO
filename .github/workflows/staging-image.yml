@@ -141,47 +141,56 @@ jobs:
             RELEASE_REF="${{ github.ref }}" CANDIDATE_SHA="${{ github.sha }}" DEVELOP_SHA="$(git rev-parse FETCH_HEAD)" DEPLOYED_IMAGE="$deployed_image" bash scripts/staging-release-guard.sh
           done
 
-          # Pull the image on the staging server straight from GHCR (the package is
-          # public, so no registry login is needed there). This replaces pushing the
-          # 1.24GB image over the runner's heavily throttled (~50KB/s) SSH upload.
+          # Pull the image on the staging server from a registry the server can
+          # actually reach (the package is public, so no registry login is needed
+          # there). This replaces pushing the image over the runner's heavily
+          # throttled (~50KB/s) SSH upload.
           #
-          # Each attempt gets a long timeout on purpose. Killing `docker pull` throws
-          # away layers that were downloaded but not yet extracted, so short
-          # kill-and-retry loops (120s and 300s were both tried) redownload the same
-          # layers every attempt and never finish. Disk usage is printed on failure
-          # because slow extraction on a nearly full disk looks identical to a stall.
+          # 2026-12-11 实测（测试服务器）：直连 ghcr.io 只有 18–67 KB/s，940MB 镜像
+          # 四小时以上拉不完；ghcr.nju.edu.cn 约 1 MB/s，连接会中途重置。docker 不支持
+          # 按层断点续传，一次重置就整层从 0 重下，161MB 的层实测反复重试 19 分钟才完成。
+          # 因此镜像站必须给足 30 分钟（1 MB/s × 940MB ≈ 16 分钟，留约 2 倍余量给重试），
+          # 直连只作为最后兜底。已下完的层留在本地，下一次重试是累积的。
           ssh "${ssh_opts[@]}" "$STAGING_SSH_USER@$STAGING_SSH_HOST" "IMAGE='$image' PROXY_IMAGE='$proxy_image' bash -s" <<'REMOTE'
           set -euo pipefail
+          # 历史镜像从未清理：2026-12-11 有 11 个 2.22GB 的 sha-* 镜像共 24GB。
+          # 只删没有容器引用的镜像，运行中的 app/worker/postgres 镜像不受影响；
+          # 必须在拉取之前执行，否则会删掉本次刚拉下来的镜像。
+          docker image prune -af >&2 || true
           pulled=""
-          # Proxy first, one attempt. Layers it finishes stay cached and are reused
-          # by the direct GHCR pull below if the proxy fails or stalls.
-          # 镜像站正常时秒级到一两分钟完成；卡住时不报错，只在某层上无限重试，
-          # 之前 900 秒超时每次都白等满 15 分钟才回退。180 秒足够一次正常拉取。
-          # 直连那段的 20 分钟长超时不能缩，原因见下方循环的说明。
+          # 镜像站优先：最多 2 次，每次 30 分钟。已下完的层会被缓存，第二次接着往下走。
           if [ -n "$PROXY_IMAGE" ]; then
-            proxy_start=$(date +%s)
-            if timeout -k 30 180 docker pull "$PROXY_IMAGE"; then
-              docker tag "$PROXY_IMAGE" "$IMAGE"
-              pulled="yes"
-              printf 'Image pulled from proxy %s in %ss\n' "$PROXY_IMAGE" "$(( $(date +%s) - proxy_start ))"
-            else
-              printf 'Proxy pull failed after %ss; falling back to GHCR\n' "$(( $(date +%s) - proxy_start ))" >&2
-            fi
+            for attempt in 1 2; do
+              if [ -n "$pulled" ]; then
+                break
+              fi
+              proxy_start=$(date +%s)
+              if timeout -k 30 1800 docker pull "$PROXY_IMAGE"; then
+                docker tag "$PROXY_IMAGE" "$IMAGE"
+                pulled="yes"
+                printf 'Image pulled from proxy %s in %ss\n' "$PROXY_IMAGE" "$(( $(date +%s) - proxy_start ))"
+              else
+                printf 'Proxy pull attempt %s/2 failed after %ss\n' "$attempt" "$(( $(date +%s) - proxy_start ))" >&2
+                df -h / /var/lib/docker 2>/dev/null >&2 || true
+              fi
+            done
           fi
-          for attempt in $(seq 1 3); do
-            [ -n "$pulled" ] && break
+          # 直连 GHCR 只在镜像站彻底失败后兜底：线路正常时够用，被限速时基本无望，
+          # 所以不再重复多次。杀掉 `docker pull` 会丢掉已下载未解压的层，短超时重试
+          # 只会反复重下同一批层，因此这里仍用长超时。
+          if [ -z "$pulled" ]; then
+            direct_start=$(date +%s)
             if timeout -k 30 1200 docker pull "$IMAGE"; then
               pulled="yes"
-              printf 'Image pull succeeded on attempt %s/3\n' "$attempt"
-              break
+              printf 'Image pulled from GHCR directly in %ss\n' "$(( $(date +%s) - direct_start ))"
+            else
+              printf 'Direct GHCR pull failed after %ss\n' "$(( $(date +%s) - direct_start ))" >&2
             fi
-            printf 'Image pull attempt %s/3 did not finish within 20 minutes; retrying\n' "$attempt" >&2
-            df -h / /var/lib/docker 2>/dev/null >&2 || true
-            sleep 10
-          done
+          fi
           if [ -z "$pulled" ]; then
-            printf 'Image pull failed after 3 attempts.\n' >&2
+            printf 'Image pull failed via proxy and direct GHCR.\n' >&2
             docker system df >&2 || true
+            df -h / /var/lib/docker 2>/dev/null >&2 || true
             exit 1
           fi
           cd /opt/vozeb-pro/staging
