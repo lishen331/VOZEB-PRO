@@ -13,6 +13,7 @@ import { LoginThemeToggle } from "@/components/auth/login-theme-toggle";
 import { DEFAULT_SITE_TITLE, resolveSiteTitle } from "@/lib/site-brand";
 import type { PublicSiteSettings } from "@/stores/use-public-session-store";
 import { resolveLoginDestination } from "@/lib/login-navigation";
+import { oacLoginRedirectUrl } from "@/lib/oac-login-redirect";
 import { usePublicSessionStore } from "@/stores/use-public-session-store";
 import { type LocalUser, useUserStore } from "@/stores/use-user-store";
 import { cn } from "@/lib/utils";
@@ -140,7 +141,10 @@ export function AuthForm({
             const featureModules = usePublicSessionStore.getState().payload?.settings?.featureModules || initialFeatureModules;
             const destination = resolveLoginDestination(payload.user, nextPath, featureModules);
             if (!isRegister && nextPath && destination !== nextPath) message.warning("当前账号无权访问原目标，已进入默认工作区");
-            window.location.replace(destination);
+            // 登录后先经影策 SSO 建立影策会话，再由影策跳回 voz 首页：侧栏的积分要靠这个会话才能读。
+            // 未接入影策（oacCanvasHref 为空）时返回 null，行为与原来完全一致。
+            const oacRedirect = isRegister ? null : oacLoginRedirectUrl(`${window.location.origin}/`, usePublicSessionStore.getState().payload?.oacCanvasHref);
+            window.location.replace(oacRedirect || destination);
         } catch (error) {
             message.error(error instanceof Error ? error.message : isRegister ? "注册失败" : "登录失败");
         } finally {
