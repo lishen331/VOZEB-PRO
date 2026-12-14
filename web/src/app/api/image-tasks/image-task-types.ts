@@ -24,7 +24,6 @@ export type CreateImageTaskBody = {
     kind?: "generation" | "edit";
     practiceExpression?: unknown;
     practiceOutpainting?: unknown;
-    practiceLighting?: unknown;
     config?: ImageTaskConfig;
     prompt?: string;
     references?: ImageTaskReference[];

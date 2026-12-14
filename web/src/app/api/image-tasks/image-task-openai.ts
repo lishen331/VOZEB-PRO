@@ -1,5 +1,4 @@
 import { withMediaDiagnosticScope } from "@/lib/server/media-task-trace";
-import { IMAGE_LIGHTING_TOOL } from "@/lib/practice-image-lighting";
 import { wcapisImageOptions } from "./wcapis-image-request";
 import { imagePixelTier, requestedImageResolution, upstreamImageQuality } from "@/lib/image-generation-params";
 import { after, NextResponse } from "next/server";
@@ -150,7 +149,7 @@ async function runObservedOpenAiImageTask(task: ImageTask, origin: string, publi
     // Do not substitute a JSON or Responses request for a native practice mask.
     const nativePracticeMask = task.mask && (task.practiceOutpainting || task.practiceImageTool === "local-edit");
     const allowProtocolFallback = !wcapis && !nativePracticeMask && allowsImageProtocolFallback(config);
-    const allowFormatFallback = !wcapis && !nativePracticeMask && task.practiceImageTool !== IMAGE_LIGHTING_TOOL && allowsImageResponseFormatFallback(config);
+    const allowFormatFallback = !wcapis && !nativePracticeMask && allowsImageResponseFormatFallback(config);
     const sendResponseFormat = !wcapis && (allowProtocolFallback || Boolean(explicitImageResponseFormat(config)) || responseFormat !== "url");
     const useJsonImageEdit = task.kind === "edit" && !wcapis && !nativePracticeMask && (await shouldUseJsonImageEdit(config));
     if (useJsonImageEdit) return runOpenAiJsonImageEditTask(task, url, origin, publicOrigin, quality, requestSize, cookie, responseFormat, singleStep);
@@ -260,7 +259,7 @@ export async function runOpenAiJsonImageEditTask(
     const referenceMode = configuredImageEditReferenceMode(config);
     const imageUrlObjectOnlyMode = shouldUseSub2ApiImageEdit(config, apiBase);
     const allowProtocolFallback = allowsImageProtocolFallback(config);
-    const allowFormatFallback = task.practiceImageTool !== IMAGE_LIGHTING_TOOL && allowsImageResponseFormatFallback(config);
+    const allowFormatFallback = allowsImageResponseFormatFallback(config);
     const publicUrlReferenceMode = imageUrlObjectOnlyMode || referenceMode === "public-url";
     for (const [index, body] of (
         await buildJsonImageEditBodies(task, quality, requestSize, responseFormat, origin, publicOrigin, publicUrlReferenceMode, imageUrlObjectOnlyMode, allowProtocolFallback || Boolean(explicitImageResponseFormat(config)))
@@ -433,8 +432,7 @@ export async function buildJsonImageEditBodies(
         ...(task.config.outputMode === "layers" ? {} : { n: 1 }),
         ...(quality ? { quality } : {}),
         ...(requestSize ? { size: requestSize } : {}),
-        ...(includeCompatibilityFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
-        ...(includeCompatibilityFields && task.practiceImageTool !== IMAGE_LIGHTING_TOOL ? { response_format: responseFormat } : {}),
+        ...(includeCompatibilityFields ? { response_format: responseFormat, output_format: IMAGE_OUTPUT_FORMAT } : {}),
         ...(task.config.outputBackground === "transparent" ? { background: "transparent" } : {}),
         ...(mask ? { mask } : {}),
     };
