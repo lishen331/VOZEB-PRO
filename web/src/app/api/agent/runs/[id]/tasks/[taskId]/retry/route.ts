@@ -3,6 +3,7 @@ import { after, NextResponse } from "next/server";
 import { readJsonBodyResult } from "@/lib/auth/request";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getAuthSettings } from "@/lib/auth/store";
+import { canOpenCreativeAgent } from "@/lib/server/creative-agent-access";
 import { getAgentRun, updateAgentRunById } from "@/lib/server/agent-run-store";
 import { failedAgentTaskRetryOps, prepareFailedAgentTaskRetry } from "@/lib/server/agent-run-task-input";
 import { runGenerationTaskRecoveryBatch } from "@/lib/server/generation-task-recovery-service";
@@ -29,6 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const requestedTaskIdSet = new Set(requestedTaskIds);
     const requestedTasks = run.tasks.filter((item) => requestedTaskIdSet.has(item.id));
     if (requestedTasks.length !== requestedTaskIds.length || requestedTasks.some((task) => task.status !== "failed")) return NextResponse.json({ code: 409, data: null, msg: "只有失败任务可以重试" }, { status: 409 });
+    if (run.surface === "chat" && !(await canOpenCreativeAgent(user.id))) return NextResponse.json({ code: 403, data: null, msg: "Agent 暂未启用或当前账号无权使用" }, { status: 403 });
     const settings = await getAuthSettings();
     const limit = settings.generationConcurrency.agent;
     const tasks = run.tasks.map((item) => {

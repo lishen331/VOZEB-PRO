@@ -627,6 +627,18 @@ describe("mutateStoredGenerationTask", () => {
         vi.mocked(getDatabaseProvider).mockReturnValue("file");
     });
 
+    it.each(["file", "postgres"] as const)("keeps the review phase in %s video reversal history", async (provider) => {
+        const now = Date.now();
+        const payload = { id: "reverse-review", status: "running", practiceImageTool: "video-reverse-prompt" };
+        vi.mocked(getDatabaseProvider).mockReturnValue(provider);
+        mocks.records = [{ id: payload.id, type: "text", userId: "user", schoolId: "school", executionProfile: "open-source-practice", status: "running", executionPhase: "needs_review", createdAt: now, updatedAt: now, expiresAt: now + 60_000, payload }];
+        if (provider === "postgres") {
+            vi.mocked(postgresQuery).mockResolvedValueOnce({ rows: [{ payload, execution_phase: "needs_review" }], command: "SELECT", rowCount: 1, oid: 0, fields: [] });
+        }
+        await expect(queryStoredGenerationTasks("text", { userId: "user", videoReverseSchoolId: "school" })).resolves.toMatchObject([{ ...payload, executionPhase: "needs_review" }]);
+        if (provider === "postgres") expect(vi.mocked(postgresQuery).mock.calls[0][0]).toContain("execution_phase");
+    });
+
     it("applies the same scoped filters before limiting with the file provider", async () => {
         const now = Date.now();
         mocks.records = [

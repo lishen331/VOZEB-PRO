@@ -73,6 +73,8 @@ test("Canvas video processing starts from the selected video toolbar", async ({ 
             const dialog = page.getByRole("dialog", { name: title });
             if (operation === "upscale") await dialog.getByRole("radio", { name: "4K" }).check();
             else await expect(dialog.getByText("输出帧率 60 fps", { exact: true })).toBeVisible();
+            await expect(dialog.getByText(operation === "upscale" ? "按原始比例提高视频分辨率。" : "在原有画面之间补充帧，让播放更流畅。", { exact: true })).toBeVisible();
+            await expect(dialog.getByText("成片会自动保存到画布。处理期间可以离开画布，请保持当前标签页打开。", { exact: true })).toBeVisible();
             const start = dialog.getByRole("button", { name: "开始处理", exact: true });
             await expect(start).toBeEnabled();
             await start.click();
@@ -85,6 +87,7 @@ test("Canvas video processing starts from the selected video toolbar", async ({ 
             expect(result!.position.x).toBeGreaterThanOrEqual(Math.max(...previousNodes.map((entry) => entry.position.x + entry.width)));
             expect(result!.position.y).toBe(savedSource.position.y);
             expect(saved).toMatchObject({ connections: expect.arrayContaining([expect.objectContaining({ fromNodeId: savedSource.id, toNodeId: result!.id })]) });
+            await expect(page.locator(`[data-node-id="${result!.id}"]`).getByRole("status")).toHaveText(/当前浏览器无法启动视频处理/);
         }
     } finally {
         await deleteCanvasProject(request, project.id);

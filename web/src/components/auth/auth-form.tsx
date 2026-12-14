@@ -13,6 +13,7 @@ import { LoginThemeToggle } from "@/components/auth/login-theme-toggle";
 import { DEFAULT_SITE_TITLE, resolveSiteTitle } from "@/lib/site-brand";
 import type { PublicSiteSettings } from "@/stores/use-public-session-store";
 import { resolveLoginDestination } from "@/lib/login-navigation";
+import { oacLoginRedirectUrl } from "@/lib/oac-login-redirect";
 import { usePublicSessionStore } from "@/stores/use-public-session-store";
 import { type LocalUser, useUserStore } from "@/stores/use-user-store";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ type AuthFormProps = {
     onInstallTokenChange?: (value: string) => void;
     variant?: "page" | "embedded";
     presentation?: "default" | "education-login";
+    showGuangdongBase?: boolean;
     className?: string;
     headerSlot?: ReactNode;
     authError?: string;
@@ -49,6 +51,7 @@ export function AuthForm({
     onInstallTokenChange,
     variant = "page",
     presentation = "default",
+    showGuangdongBase = false,
     className,
     headerSlot,
     authError,
@@ -138,7 +141,10 @@ export function AuthForm({
             const featureModules = usePublicSessionStore.getState().payload?.settings?.featureModules || initialFeatureModules;
             const destination = resolveLoginDestination(payload.user, nextPath, featureModules);
             if (!isRegister && nextPath && destination !== nextPath) message.warning("当前账号无权访问原目标，已进入默认工作区");
-            window.location.replace(destination);
+            // 登录后先经影策 SSO 建立影策会话，再由影策跳回 voz 首页：侧栏的积分要靠这个会话才能读。
+            // 未接入影策（oacCanvasHref 为空）时返回 null，行为与原来完全一致。
+            const oacRedirect = isRegister ? null : oacLoginRedirectUrl(`${window.location.origin}/`, usePublicSessionStore.getState().payload?.oacCanvasHref);
+            window.location.replace(oacRedirect || destination);
         } catch (error) {
             message.error(error instanceof Error ? error.message : isRegister ? "注册失败" : "登录失败");
         } finally {
@@ -389,11 +395,15 @@ export function AuthForm({
                                 <img className="auth-education-partner-cacg" src="/login/brand-cacg.png" alt="中国动漫集团" />
                                 <span className="auth-education-partner-divider" aria-hidden="true" />
                                 <img className="auth-education-partner-bluegamma" src="/login/brand-bluegamma.png" alt="蓝色伽马 BLUEGAMMA" />
-                                <span className="auth-education-partner-divider" aria-hidden="true" />
-                                <span className="auth-education-partner-desc">
-                                    <span>广东AIGC培训产教融合基地</span>
-                                    <span>以智能开创影像创作新生态</span>
-                                </span>
+                                {showGuangdongBase ? (
+                                    <>
+                                        <span className="auth-education-partner-divider auth-education-partner-desc-divider" aria-hidden="true" />
+                                        <span className="auth-education-partner-desc">
+                                            <span>广东AIGC培训产教融合基地</span>
+                                            <span>以智能开创影像创作新生态</span>
+                                        </span>
+                                    </>
+                                ) : null}
                             </span>
                         </span>
                     </Link>
@@ -404,14 +414,11 @@ export function AuthForm({
                         <p className="auth-education-eyebrow">AIGC 智能影像 · 教学与创作平台</p>
                         <h1 className="auth-education-slogan">无限生成，无限畅通</h1>
                         <p className="auth-education-slogan-sub">{loginPage.slogan}</p>
-                        <p className="auth-education-platform">{loginPage.platformName}</p>
                         <div className="auth-education-rule" />
                         <ul className="auth-education-features">
-                            <li>开源模型不限算力，练习不再限量</li>
-                            <li>闭源模型对齐商单标准，接单交付更有把握</li>
-                            <li>影像、短剧与画布，一套账号贯通</li>
-                            <li>课程作业与练习项目，随时续做</li>
-                            <li>IP 资产与提示词，沉淀团队知识</li>
+                            <li>不限算力无限练</li>
+                            <li>一套账号全打通</li>
+                            <li>对齐商单可交付</li>
                         </ul>
                     </div>
                     <div className="auth-education-card">

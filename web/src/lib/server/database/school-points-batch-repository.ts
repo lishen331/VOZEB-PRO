@@ -13,7 +13,7 @@ type BatchRecord = {
     actor_id: string;
     actor_name: string;
     scope: SchoolPointsBatchScope;
-    amount: string;
+    amount: string | null;
     reason: string;
     created_at: Date;
     confirmed_at: Date | null;
@@ -37,13 +37,14 @@ type ItemRecord = {
     executed_at: Date | null;
 };
 
-type SummaryRecord = BatchRecord & { total: number; estimated: number; planned: string; estimated_delta: string; successful: number; failed: number; actual: string };
+type SummaryRecord = BatchRecord & { total: number; estimated: number; already_zero: number; planned: string; estimated_delta: string; successful: number; failed: number; actual: string };
 
 const SUMMARY = `SELECT b.*, s.* FROM targets b CROSS JOIN LATERAL (
     SELECT count(*)::int AS total,
-           count(*) FILTER (WHERE preview_issue IS NULL)::int AS estimated,
-           (count(*) * b.amount)::text AS planned,
-           coalesce(sum(CASE WHEN b.amount < 0 THEN greatest(b.amount, -greatest(preview_balance, 0)) ELSE b.amount END)
+           count(*) FILTER (WHERE preview_issue IS NULL AND (b.amount IS NOT NULL OR preview_balance > 0))::int AS estimated,
+           count(*) FILTER (WHERE preview_issue IS NULL AND b.amount IS NULL AND preview_balance = 0)::int AS already_zero,
+           coalesce(count(*) * b.amount, -sum(greatest(preview_balance, 0)), 0)::text AS planned,
+           coalesce(sum(CASE WHEN b.amount IS NULL THEN -greatest(preview_balance, 0) WHEN b.amount < 0 THEN greatest(b.amount, -greatest(preview_balance, 0)) ELSE b.amount END)
                FILTER (WHERE preview_issue IS NULL), 0)::text AS estimated_delta,
            count(*) FILTER (WHERE status = 'success')::int AS successful,
            count(*) FILTER (WHERE status = 'failed')::int AS failed,
@@ -54,7 +55,7 @@ const SUMMARY = `SELECT b.*, s.* FROM targets b CROSS JOIN LATERAL (
 export class SchoolPointsBatchRepository {
     constructor(private readonly db: QueryExecutor) {}
 
-    async createPreview(input: { id: string; schoolId: string; schoolName: string; actorId: string; actorName: string; scope: SchoolPointsBatchScope; amount: number; reason: string; membershipIds?: string[]; maximum: number }) {
+    async createPreview(input: { id: string; schoolId: string; schoolName: string; actorId: string; actorName: string; scope: SchoolPointsBatchScope; amount: number | null; reason: string; membershipIds?: string[]; maximum: number }) {
         await this.db.query("INSERT INTO school_points_batches (id, school_id, school_name, actor_id, actor_name, scope, amount, reason) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric,$8)", [
             input.id,
             input.schoolId,
@@ -73,7 +74,10 @@ export class SchoolPointsBatchRepository {
             ), inserted AS (
                 INSERT INTO school_points_batch_items (batch_id, user_id, membership_id, account_id, username, display_name, preview_balance, preview_issue)
                 SELECT $1, user_id, id, account_id::text, username, display_name, points_balance,
-                    CASE WHEN points_balance + $5::numeric > $6::numeric THEN '个人永久积分超出上限' END
+                    CASE
+                        WHEN $5::numeric IS NULL AND points_balance < 0 THEN '个人永久积分余额为负数'
+                        WHEN coalesce(points_balance + $5::numeric, points_balance) > $6::numeric THEN '个人永久积分超出上限'
+                    END
                 FROM members WHERE member_status = 'active' AND account_status = 'active'
                 RETURNING 1
             ) SELECT (SELECT count(*)::int FROM members) AS matched, (SELECT count(*)::int FROM inserted) AS included`,
@@ -148,6 +152,7 @@ export class SchoolPointsBatchRepository {
 }
 
 function summary(row: SummaryRecord): SchoolPointsBatchSummary {
+    const amount = row.amount === null ? null : Number(row.amount);
     return {
         id: row.id,
         schoolId: row.school_id,
@@ -155,7 +160,8 @@ function summary(row: SummaryRecord): SchoolPointsBatchSummary {
         actorId: row.actor_id,
         actorName: row.actor_name,
         scope: row.scope,
-        amount: Number(row.amount),
+        operation: amount === null ? "reset" : amount < 0 ? "debit" : "credit",
+        amount,
         reason: row.reason,
         createdAt: row.created_at.toISOString(),
         confirmedAt: row.confirmed_at?.toISOString() ?? null,
@@ -164,6 +170,7 @@ function summary(row: SummaryRecord): SchoolPointsBatchSummary {
         excluded: row.excluded,
         plannedDelta: Number(row.planned),
         estimatedCount: row.estimated,
+        alreadyZeroCount: row.already_zero,
         estimatedDelta: Number(row.estimated_delta),
         pending: row.total - row.successful - row.failed,
         successful: row.successful,

@@ -3,6 +3,7 @@ import { after, NextResponse } from "next/server";
 import { readJsonBodyResult } from "@/lib/auth/request";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getAuthSettings } from "@/lib/auth/store";
+import { canOpenCreativeAgent } from "@/lib/server/creative-agent-access";
 import { abortAgentRun } from "@/lib/server/agent-run-executor";
 import { getAgentRun, setAgentRunStatus, updateAgentRunById, type AgentRun, type AgentRunStatus } from "@/lib/server/agent-run-store";
 import { runGenerationTaskRecoveryBatch } from "@/lib/server/generation-task-recovery-service";
@@ -33,6 +34,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (action === "recheck" && (run.status !== "paused" || run.cancellation)) return NextResponse.json({ code: 409, data: null, msg: "当前任务不能重新检查" }, { status: 409 });
     if (action === "pause" && !["planning", "running"].includes(run.status)) return NextResponse.json({ code: 409, data: null, msg: "当前任务无法暂停" }, { status: 409 });
     if (action === "resume" && (run.status !== "paused" || run.cancellation)) return NextResponse.json({ code: 409, data: null, msg: run.cancellation ? "任务正在取消，无法恢复" : "只有暂停中的任务可以恢复" }, { status: 409 });
+    if (run.surface === "chat" && (action === "retry" || (action === "resume" && !run.tasks.some((task) => task.status === "needs_review"))) && !(await canOpenCreativeAgent(user.id)))
+        return NextResponse.json({ code: 403, data: null, msg: "Agent 暂未启用或当前账号无权使用" }, { status: 403 });
     const limit = action === "resume" || action === "retry" || action === "recheck" ? (await getAuthSettings()).generationConcurrency.agent : 0;
     if (action === "cancel" && ["completed", "partial_success", "failed", "cancelled"].includes(run.status)) return NextResponse.json({ code: 409, data: null, msg: "当前任务无法取消" }, { status: 409 });
     if (action === "cancel") return cancelAgentRun(request, run);

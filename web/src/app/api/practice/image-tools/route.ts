@@ -24,6 +24,9 @@ import { getLocalMediaRegistration, isLocalMediaRegistrationExpired } from "@/li
 import { createSignedReferenceAssetUrl } from "@/lib/server/reference-asset-access";
 import { resolvePublicRequestOrigin } from "@/lib/server/public-request-origin";
 import { toSafeGenerationErrorMessage } from "@/lib/server/generation-errors";
+import { IMAGE_LIGHTING_TITLE, IMAGE_LIGHTING_TOOL, lightingPrompt, readLightingSettings, type LightingRecord } from "@/lib/practice-image-lighting";
+import { getImageTask } from "@/lib/server/image-task-store";
+import type { GenerationTaskExecutionState } from "@/lib/server/generation-task-types";
 
 import { readReversePromptHistoryInput } from "@/lib/practice-reverse-prompt-history";
 import { attachReversePromptHistory, getReversePromptHistory, reversePromptHistoryEnabled } from "@/lib/server/practice-reverse-prompt-history-store";
@@ -40,6 +43,7 @@ type ToolRequest = {
     reverseHistory?: unknown;
     reverseHistoryId?: unknown;
     outpainting?: unknown;
+    lighting?: unknown;
 };
 
 export async function GET(request: Request) {
@@ -52,6 +56,17 @@ export async function GET(request: Request) {
         return practiceAccessErrorResponse(cause);
     }
     try {
+        const query = new URL(request.url).searchParams;
+        if (query.get("history") === IMAGE_LIGHTING_TOOL) {
+            const id = query.get("id");
+            if (id !== null) {
+                const task = /^[\w-]{1,160}$/.test(id) ? await getImageTask(id) : null;
+                const record = task?.userId === user.id && task.schoolId === access.schoolId && task.executionProfile === "open-source-practice" ? publicLightingRecord(task) : null;
+                return record ? NextResponse.json({ record }, { headers: { "Cache-Control": "private, no-store" } }) : errorResponse("找不到这条打光练习", 404);
+            }
+            const tasks = await queryStoredGenerationTasks<ImageTask>("image", { userId: user.id, lightingSchoolId: access.schoolId });
+            return NextResponse.json({ records: tasks.map(publicLightingRecord).filter(Boolean) }, { headers: { "Cache-Control": "private, no-store" } });
+        }
         if (new URL(request.url).searchParams.get("history") === "ai-outpainting") {
             const tasks = await queryStoredGenerationTasks<ImageTask>("image", { userId: user.id, outpaintingSchoolId: access.schoolId, statuses: ["success"], limit: OUTPAINTING_HISTORY_LIMIT });
             return NextResponse.json({ records: tasks.map(publicOutpaintingRecord).filter(Boolean) }, { headers: { "Cache-Control": "private, no-store" } });
@@ -82,6 +97,24 @@ export async function GET(request: Request) {
     } catch {
         return errorResponse("练习历史读取失败，请稍后重试", 503);
     }
+}
+
+function publicLightingRecord(task: ImageTask & GenerationTaskExecutionState): LightingRecord | null {
+    const snapshot = task.practiceLighting;
+    if (task.practiceImageTool !== IMAGE_LIGHTING_TOOL || !snapshot) return null;
+    const media = task.result?.results?.[0] || task.result;
+    const url = managedPracticeAssetPath(media?.serverUrl || media?.dataUrl, "generation-log-assets");
+    const needsReview = task.executionPhase === "needs_review";
+    return {
+        ...snapshot,
+        id: task.id,
+        ...(task.executionPhase !== "created" && task.clientRequestId?.startsWith(`${IMAGE_LIGHTING_TOOL}-`) ? { clientRequestId: task.clientRequestId.slice(IMAGE_LIGHTING_TOOL.length + 1) } : {}),
+        createdAt: task.createdAt,
+        status: task.status,
+        needsReview,
+        ...(needsReview || task.error ? { error: toSafeGenerationErrorMessage(needsReview ? task.reviewReason : task.error, needsReview ? "任务结果待确认，请检查原任务" : "本次练习未生成图片") } : {}),
+        ...(task.status === "success" && url && media ? { image: { url, width: media.width || 0, height: media.height || 0, bytes: media.bytes || 0, mimeType: media.mimeType || "image/png" } } : {}),
+    };
 }
 
 function publicExpressionRecord(task: ImageTask): ExpressionPracticeRecord | null {
@@ -131,6 +164,7 @@ export async function POST(request: Request) {
     const tool = getPracticeImageToolConfig(typeof body.toolId === "string" ? body.toolId : "");
     if (!tool || tool.kind === "local-image") return errorResponse("练习工具类型无效", 400);
     if (tool.id === "ai-outpainting") return submitOutpainting(request, body, user);
+    if (tool.id === IMAGE_LIGHTING_TOOL) return submitLighting(request, body, user);
     const trial = body.action === "try-generate";
     if (body.action !== undefined && (!trial || tool.id !== "reverse-prompt" || Object.keys(body).some((key) => !["action", "toolId", "prompt", "clientRequestId", "reverseHistoryId"].includes(key))))
         return errorResponse("试生成只支持输入文本提示词", 400);
@@ -365,6 +399,58 @@ async function submitOutpainting(request: Request, body: ToolRequest, user: NonN
         return NextResponse.json({ task: { id: result.task.id, type: "image", model: result.task.model || model } });
     } catch {
         return errorResponse("扩图任务提交失败，请稍后重试", 502);
+    }
+}
+
+async function submitLighting(request: Request, body: ToolRequest, user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>) {
+    const settings = readLightingSettings(body.lighting);
+    const inputId = typeof body.clientRequestId === "string" && /^[\w-]{8,140}$/.test(body.clientRequestId) ? body.clientRequestId : "";
+    if (!settings || !inputId || Object.keys(body).some((key) => !["toolId", "sourceUrl", "lighting", "clientRequestId"].includes(key))) return errorResponse("打光参数无效", 400);
+    let access: Awaited<ReturnType<typeof requirePracticeAccess>>;
+    try {
+        access = await requirePracticeAccess(user);
+    } catch (error) {
+        return practiceAccessErrorResponse(error);
+    }
+    try {
+        const origin = new URL(request.url).origin;
+        const requested = new URL(typeof body.sourceUrl === "string" ? body.sourceUrl : "", origin);
+        const route = requested.pathname.startsWith("/api/generation-log-assets/") ? "generation-log-assets" : "reference-assets";
+        const sourceUrl = requested.origin === origin && !requested.search && !requested.hash ? managedPracticeAssetPath(requested.href, route) : "";
+        const prefix = `/api/${route}/`;
+        if (!sourceUrl.startsWith(`${prefix}permanent/`)) return errorResponse("请上传或选择有效的练习图片", 400);
+        const key = sourceUrl.slice(prefix.length).split("/").map(decodeURIComponent).join("/");
+        const registration = await getLocalMediaRegistration(key);
+        const scope = route === "reference-assets" ? "reference" : "generation";
+        if (!registration || registration.ownerUserId !== user.id || registration.type !== "image" || registration.scope !== scope || isLocalMediaRegistrationExpired(registration)) return errorResponse("练习原图不可用或不属于当前账号", 400);
+
+        const clientRequestId = `${IMAGE_LIGHTING_TOOL}-${inputId}`;
+        const context = { surface: "canvas", executionProfile: "open-source-practice", schoolId: access.schoolId, clientRequestId, practiceImageTool: IMAGE_LIGHTING_TOOL } as const;
+        const headers = new Headers({ "Content-Type": "application/json", ...trustedPracticeTaskHeaders(user.id, access.schoolId, clientRequestId) });
+        const cookie = request.headers.get("cookie");
+        if (cookie) headers.set("cookie", cookie);
+        const upstream = await fetchInternalApi(new URL("/api/image-tasks", resolveInternalOrigin(origin)), {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                kind: "edit",
+                source: "practice",
+                title: IMAGE_LIGHTING_TITLE,
+                context,
+                config: { model: practiceCanvasVirtualModel("image"), size: "auto", quality: "auto" },
+                prompt: lightingPrompt(settings),
+                references: [{ type: registration.mimeType, url: sourceUrl }],
+                practiceLighting: { settings, sourceUrl },
+            }),
+        });
+        const result = (await upstream.json().catch(() => ({}))) as { task?: { id?: string }; error?: string; submissionRejected?: boolean };
+        if (!upstream.ok || typeof result.task?.id !== "string") {
+            const error = toSafeGenerationErrorMessage(result.error, "打光任务提交失败");
+            return NextResponse.json({ error, ...(result.submissionRejected === true ? { submissionRejected: true } : {}) }, { status: upstream.ok ? 502 : upstream.status });
+        }
+        return NextResponse.json({ task: { id: result.task.id } });
+    } catch {
+        return errorResponse("打光任务提交失败，请稍后重试", 502);
     }
 }
 

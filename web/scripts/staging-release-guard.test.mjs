@@ -55,5 +55,6 @@ test("workflow checks ref and deployed baseline before shared staging changes", 
     const workflow = readFileSync(resolve(script, "../../../.github/workflows/staging-image.yml"), "utf8");
     assert.match(workflow, /Validate shared staging baseline/);
     assert.match(workflow, /RELEASE_REF: \$\{\{ github.ref \}\}/);
-    assert.match(workflow, /DEPLOYED_IMAGE/);
+    assert.match(workflow, /for service in app generation-worker; do[\s\S]*DEPLOYED_IMAGE=.*bash scripts\/staging-release-guard\.sh[\s\S]*docker compose up/);
+    assert.match(workflow, /docker compose up[\s\S]*for service in app generation-worker; do[\s\S]*docker inspect --format '\{\{\.Image\}\} \{\{\.State\.Running\}\}'/);
 });

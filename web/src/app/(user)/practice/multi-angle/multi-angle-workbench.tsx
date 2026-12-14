@@ -9,6 +9,7 @@ import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { cn } from "@/lib/utils";
 import { practiceApi, type PracticeSession } from "@/services/api/practice";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
+import { usePracticeImageInput } from "../components/use-practice-image-input";
 
 import AngleParamsPanel from "./angle-params-panel";
 import {
@@ -99,7 +100,6 @@ export default function MultiAngleWorkbench() {
     const [promptOn, setPromptOn] = useState(false);
     const [prompt, setPrompt] = useState("");
     const [dragging, setDragging] = useState(false);
-    const [dropActive, setDropActive] = useState(false);
     const [generating, setGenerating] = useState(false);
     const [shots, setShots] = useState<MultiAngleShot[]>([]);
     const [resultRevision, setResultRevision] = useState(0);
@@ -245,42 +245,10 @@ export default function MultiAngleWorkbench() {
         [message, startUpload],
     );
 
-    // 拖到页面任意位置、Ctrl+V 粘贴图片都能载入（输入框内粘贴不拦截）
-    useEffect(() => {
-        const onDragOver = (event: DragEvent) => {
-            event.preventDefault();
-            setDropActive(true);
-        };
-        const onDragLeave = (event: DragEvent) => {
-            if (event.relatedTarget === null) setDropActive(false);
-        };
-        const onDrop = (event: DragEvent) => {
-            event.preventDefault();
-            setDropActive(false);
-            acceptFile(event.dataTransfer?.files?.[0]);
-        };
-        const onPaste = (event: ClipboardEvent) => {
-            const target = event.target;
-            if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-            for (const item of Array.from(event.clipboardData?.items ?? [])) {
-                if (item.type.startsWith("image/")) {
-                    acceptFile(item.getAsFile());
-                    message.success("已从剪贴板读取图片");
-                    return;
-                }
-            }
-        };
-        window.addEventListener("dragover", onDragOver);
-        window.addEventListener("dragleave", onDragLeave);
-        window.addEventListener("drop", onDrop);
-        window.addEventListener("paste", onPaste);
-        return () => {
-            window.removeEventListener("dragover", onDragOver);
-            window.removeEventListener("dragleave", onDragLeave);
-            window.removeEventListener("drop", onDrop);
-            window.removeEventListener("paste", onPaste);
-        };
-    }, [acceptFile, message]);
+    const notifyImagePaste = useCallback(() => {
+        message.success("已从剪贴板读取图片");
+    }, [message]);
+    const dropActive = usePracticeImageInput({ onFile: acceptFile, onPaste: notifyImagePaste });
 
     // ─── 参数写入：拖拽 / 滚轮 / 滑杆 / 预设都走这里 ───
     const applyAngles = useCallback((next: { h?: number; p?: number }) => {

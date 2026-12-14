@@ -4,10 +4,12 @@ import "./director-desk.css";
 
 import { App } from "@/components/gamma-ui/gamma-ant-app";
 import { Spin } from "@/components/gamma-ui/gamma-ant";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { generateClientUUID } from "@/lib/client-uuid";
 import { createLibraryAsset, uploadLibraryImageAsset } from "@/services/api/library-assets";
 import { uploadImage } from "@/services/image-storage";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -32,7 +34,7 @@ import {
 
 function isEditableShortcutTarget(target: EventTarget | null) {
     if (!(target instanceof HTMLElement)) return false;
-    return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+    return target.isContentEditable || Boolean(target.closest('input, textarea, select, [role="combobox"], .ant-select-dropdown'));
 }
 
 async function dataUrlToFile(dataUrl: string, fileName: string) {
@@ -110,6 +112,7 @@ export default function DirectorDeskEditor() {
 
     const saveCaptures = useCallback(
         async (captures: Array<{ dataUrl: string; fileName: string }>) => {
+            const batchId = generateClientUUID();
             setSaving(true);
             let saved = 0;
             try {
@@ -122,6 +125,7 @@ export default function DirectorDeskEditor() {
                         coverUrl: image.url,
                         tags: [],
                         source: "practice-director-desk",
+                        metadata: { directorDeskPractice: { batchId } },
                         data: {
                             dataUrl: image.url,
                             storageKey: image.storageKey,
@@ -231,13 +235,7 @@ export default function DirectorDeskEditor() {
                         3D 导演台
                     </button>
                     <div className="director-desk-switcher" aria-label="导演台选择器">
-                        <select className="director-desk-select" aria-label="选择导演台" value={activeDeskId} onChange={(event) => openDesk(event.currentTarget.value)}>
-                            {desks.map((desk) => (
-                                <option key={desk.id} value={desk.id}>
-                                    {desk.name}
-                                </option>
-                            ))}
-                        </select>
+                        <Select size="small" className="director-desk-select" aria-label="选择导演台" value={activeDeskId} onChange={openDesk} options={desks.map(({ id, name }) => ({ value: id, label: name }))} />
                         <button className="director-desk-create-button" type="button" onClick={createDesk}>
                             新建
                         </button>

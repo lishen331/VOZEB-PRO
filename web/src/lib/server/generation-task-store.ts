@@ -159,8 +159,20 @@ export async function listStoredGenerationTasks<T>(type: GenerationTaskType, use
 
 export async function queryStoredGenerationTasks<T>(
     type: GenerationTaskType,
-    options: { userId: string; conversationId?: string; projectId?: string; surface?: string; statuses?: string[]; limit?: number; localEditSchoolId?: string; expressionSchoolId?: string; outpaintingSchoolId?: string },
-): Promise<T[]> {
+    options: {
+        userId: string;
+        conversationId?: string;
+        projectId?: string;
+        surface?: string;
+        statuses?: string[];
+        limit?: number;
+        localEditSchoolId?: string;
+        expressionSchoolId?: string;
+        outpaintingSchoolId?: string;
+        videoReverseSchoolId?: string;
+        lightingSchoolId?: string;
+    },
+): Promise<Array<T & GenerationTaskExecutionState>> {
     const userId = options.userId.trim();
     const conversationId = cleanContextText(options.conversationId);
     const projectId = cleanContextText(options.projectId);
@@ -169,7 +181,11 @@ export async function queryStoredGenerationTasks<T>(
     const localEditSchoolId = cleanContextText(options.localEditSchoolId);
     const expressionSchoolId = cleanContextText(options.expressionSchoolId);
     const outpaintingSchoolId = cleanContextText(options.outpaintingSchoolId);
-    const byCreation = localEditSchoolId || expressionSchoolId || outpaintingSchoolId;
+    const videoReverseSchoolId = cleanContextText(options.videoReverseSchoolId);
+    const lightingSchoolId = cleanContextText(options.lightingSchoolId);
+    const scopedSchoolId = lightingSchoolId || videoReverseSchoolId;
+    const scopedTool = lightingSchoolId ? "image-lighting" : "video-reverse-prompt";
+    const byCreation = localEditSchoolId || expressionSchoolId || outpaintingSchoolId || scopedSchoolId;
     const limit = Math.max(1, Math.min(100, Math.floor(Number(options.limit) || 20)));
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
@@ -195,13 +211,22 @@ export async function queryStoredGenerationTasks<T>(
             addFilter("school_id", outpaintingSchoolId);
             filters.push("execution_profile = 'open-source-practice'", "payload->>'source' = 'practice'", "payload->>'kind' = 'edit'", "jsonb_typeof(payload->'practiceOutpainting') = 'object'");
         }
+        if (scopedSchoolId) {
+            addFilter("school_id", scopedSchoolId);
+            addFilter("payload->>'practiceImageTool'", scopedTool);
+            filters.push("execution_profile = 'open-source-practice'");
+        }
         if (statuses.length) {
             values.push(statuses);
             filters.push(`status = ANY($${values.length}::text[])`);
         }
         values.push(limit);
-        const result = await postgresQuery<{ payload: T }>(`SELECT payload FROM generation_tasks WHERE ${filters.join(" AND ")} ORDER BY ${byCreation ? "created_at" : "updated_at"} DESC, id DESC LIMIT $${values.length}`, values);
-        return result.rows.map((row) => row.payload);
+        const columns = scopedSchoolId ? "payload, execution_phase, last_upstream_status, result_payload" : "payload";
+        const result = await postgresQuery<{ payload: T; execution_phase?: unknown; last_upstream_status?: unknown; result_payload?: unknown }>(
+            `SELECT ${columns} FROM generation_tasks WHERE ${filters.join(" AND ")} ORDER BY ${byCreation ? "created_at" : "updated_at"} DESC, id DESC LIMIT $${values.length}`,
+            values,
+        );
+        return result.rows.map((row) => (scopedSchoolId ? withExecutionState(row.payload, row.execution_phase, row.last_upstream_status, row.result_payload) : (row.payload as T & GenerationTaskExecutionState)));
     }
     const tasks = await readFileTasks();
     return tasks
@@ -239,11 +264,12 @@ export async function queryStoredGenerationTasks<T>(
                         !!task.payload.practiceOutpainting &&
                         typeof task.payload.practiceOutpainting === "object" &&
                         !Array.isArray(task.payload.practiceOutpainting))) &&
+                (!scopedSchoolId || (task.schoolId === scopedSchoolId && task.executionProfile === "open-source-practice" && task.payload.practiceImageTool === scopedTool)) &&
                 (!statuses.length || statuses.includes(task.status)),
         )
         .sort((a, b) => (byCreation ? b.createdAt - a.createdAt : b.updatedAt - a.updatedAt) || b.id.localeCompare(a.id))
         .slice(0, limit)
-        .map((task) => task.payload as T);
+        .map((task) => (scopedSchoolId ? withExecutionState(task.payload as T, task.executionPhase, task.lastUpstreamStatus, task.resultPayload) : (task.payload as T & GenerationTaskExecutionState)));
 }
 
 /**
@@ -1115,7 +1141,9 @@ async function insertTask<T extends { id: string; userId: string; status: string
             values,
         );
         if (inserted.rows[0]?.payload) return inserted.rows[0].payload;
-        const existing = context.clientRequestId ? await getStoredGenerationTaskByRequest<T>(type, task.userId, context.clientRequestId, context.attemptNo, context.schoolId) : await getStoredGenerationTask<T>(type, task.id);
+        const sameId = await getStoredGenerationTask<T & GenerationTaskContext>(type, task.id);
+        if (sameId?.userId === task.userId && sameId.schoolId === context.schoolId) return sameId;
+        const existing = context.clientRequestId ? await getStoredGenerationTaskByRequest<T>(type, task.userId, context.clientRequestId, context.attemptNo, context.schoolId) : null;
         if (existing) return existing;
         throw new Error("生成任务写入冲突，请重试");
     }
@@ -1167,7 +1195,7 @@ function taskValues<T extends { id: string; userId: string; createdAt: number; u
     ];
 }
 
-async function readFileTasks() {
+export async function readFileTasks() {
     return readJsonDataFile<StoredGenerationTaskRecord[]>(TASK_FILE, []);
 }
 

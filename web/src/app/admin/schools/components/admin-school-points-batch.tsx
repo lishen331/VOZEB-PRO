@@ -7,7 +7,7 @@ import { Input, InputNumber } from "@/components/gamma-ui/gamma-ant-input";
 import { Modal } from "@/components/gamma-ui/gamma-ant-modal";
 import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import type { PageResult, SchoolSummary } from "@/lib/school-domain";
-import { SCHOOL_POINTS_BATCH_SCOPES, type SchoolPointsBatchItem, type SchoolPointsBatchScope, type SchoolPointsBatchSummary } from "@/lib/school-points-batch";
+import { SCHOOL_POINTS_BATCH_SCOPES, type SchoolPointsBatchItem, type SchoolPointsBatchOperation, type SchoolPointsBatchScope, type SchoolPointsBatchSummary } from "@/lib/school-points-batch";
 import { adminEducationApi } from "@/services/api/admin-education";
 
 const scopeOptions = (Object.entries(SCHOOL_POINTS_BATCH_SCOPES) as [SchoolPointsBatchScope, string][]).map(([value, label]) => ({ value, label }));
@@ -16,7 +16,7 @@ type Detail = { batch: SchoolPointsBatchSummary; items: PageResult<SchoolPointsB
 
 export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: { school: SchoolSummary; selectedIds: string[]; mode: "form" | "history"; onClose: () => void }) {
     const [scope, setScope] = useState<SchoolPointsBatchScope | undefined>(selectedIds.length ? "selected" : undefined);
-    const [operation, setOperation] = useState<"credit" | "debit">("credit");
+    const [operation, setOperation] = useState<SchoolPointsBatchOperation>("credit");
     const [amount, setAmount] = useState<number | null>(null);
     const [reason, setReason] = useState("");
     const [current, setCurrent] = useState<SchoolPointsBatchSummary>();
@@ -89,12 +89,15 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
         };
     }, [activeId, current?.status, detailPage, historyPage, mode, onlyIssues, preview, revision, school.id, search, waiting]);
 
+    const canPreview = Boolean(scope && (operation === "reset" || amount) && reason.trim() && (scope !== "selected" || selectedIds.length));
+
     const start = async () => {
-        if (!scope || !amount || busy) return;
+        if (!scope || busy || (operation !== "reset" && !amount)) return;
+        const adjustment = operation === "reset" ? { operation } : { operation, amount: Number(amount) };
         setBusy(true);
         setError("");
         try {
-            setCurrent(await adminEducationApi.previewSchoolPointsBatch(school.id, { scope, operation, amount, reason, ...(scope === "selected" ? { membershipIds: selectedIds } : {}) }));
+            setCurrent(await adminEducationApi.previewSchoolPointsBatch(school.id, { scope, ...adjustment, reason, ...(scope === "selected" ? { membershipIds: selectedIds } : {}) }));
             setDetailPage(1);
             setOnlyIssues(false);
             setAttempted(false);
@@ -155,11 +158,11 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                     ) : null}
                     {preview ? (
                         <Button type="primary" loading={busy || waiting} onClick={() => void confirm()}>
-                            {attempted && !busy && !waiting ? "重试确认" : "确认执行"}
+                            {attempted && !busy && !waiting ? "重试确认" : batch?.operation === "reset" ? "确认清零" : "确认执行"}
                         </Button>
                     ) : null}
                     {!batch && !inHistory ? (
-                        <Button type="primary" loading={busy} disabled={!scope || !amount || !reason.trim() || (scope === "selected" && !selectedIds.length)} onClick={() => void start()}>
+                        <Button type="primary" loading={busy} disabled={!canPreview} onClick={() => void start()}>
                             预览调整
                         </Button>
                     ) : null}
@@ -209,13 +212,18 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                                 options={[
                                     { value: "credit", label: "增加" },
                                     { value: "debit", label: "扣减" },
+                                    { value: "reset", label: "清零" },
                                 ]}
                             />
                         </div>
-                        <label className="text-sm">
-                            每人调整积分
-                            <InputNumber className="w-full" disabled={busy} value={amount} min={0.01} precision={2} onChange={(value) => setAmount(value === null ? null : Number(value))} />
-                        </label>
+                        {operation === "reset" ? (
+                            <p className="self-center text-sm">将所选账号的个人永久积分余额扣到 0。</p>
+                        ) : (
+                            <label className="text-sm">
+                                每人调整积分
+                                <InputNumber className="w-full" disabled={busy} value={amount} min={0.01} precision={2} onChange={(value) => setAmount(value === null ? null : Number(value))} />
+                            </label>
+                        )}
                         <p className="self-center text-xs text-[var(--gm-text-3)]">{scope === "selected" ? `已勾选 ${selectedIds.length} 人` : "覆盖该范围的所有分页"}。仅纳入有效成员与有效平台账号。</p>
                         <label className="text-sm sm:col-span-2">
                             调整原因
@@ -304,11 +312,20 @@ export function AdminSchoolPointsBatch({ school, selectedIds, mode, onClose }: {
                                 </p>
                                 {preview ? (
                                     <p>
-                                        预览余额 {item.previewBalance} {item.previewIssue ? `· ${item.previewIssue}` : batch.amount < 0 && item.previewBalance < -batch.amount ? "· 预计扣至 0" : ""}
+                                        预览余额 {item.previewBalance}{" "}
+                                        {item.previewIssue
+                                            ? `· ${item.previewIssue}`
+                                            : batch.operation === "reset"
+                                              ? item.previewBalance === 0
+                                                  ? "· 已为零"
+                                                  : "· 预计清零"
+                                              : batch.amount !== null && batch.amount < 0 && item.previewBalance < -batch.amount
+                                                ? "· 预计扣至 0"
+                                                : ""}
                                     </p>
                                 ) : (
                                     <>
-                                        <Tag>{item.status === "success" ? "成功" : "失败"}</Tag>
+                                        <Tag>{item.status === "success" ? (batch.operation === "reset" && item.beforeBalance === 0 ? "无需变更" : "成功") : "失败"}</Tag>
                                         {item.failure ? <p>{item.failure}</p> : null}
                                         {item.beforeBalance !== null ? (
                                             <p>
@@ -337,17 +354,27 @@ function BatchSummary({ batch, preview = false }: { batch: SchoolPointsBatchSumm
         <div className="space-y-1" aria-label="批次汇总" role="group">
             <p className="break-all">批次号 {batch.id}</p>
             <p className="break-words">
-                {SCHOOL_POINTS_BATCH_SCOPES[batch.scope]} · 每人 {delta(batch.amount)} 积分 · 操作人 {batch.actorName}
+                {SCHOOL_POINTS_BATCH_SCOPES[batch.scope]} · {batch.amount === null ? "清零个人永久积分" : `每人 ${delta(batch.amount)} 积分`} · 操作人 {batch.actorName}
             </p>
             <p className="break-words">原因 {batch.reason}</p>
             {batch.confirmedAt ? <p>确认时间 {formatTime(batch.confirmedAt)}</p> : null}
             <p>
-                确认名单 {batch.total} 人 · 排除 {batch.excluded} 人 · 计划变更 {delta(batch.plannedDelta)} 积分
+                确认名单 {batch.total} 人 · 排除 {batch.excluded} 人{batch.operation !== "reset" ? ` · 计划变更 ${delta(batch.plannedDelta)} 积分` : ""}
             </p>
             {preview ? (
-                <p>
-                    预计可调整 {batch.estimatedCount} 人 · 预计失败 {batch.total - batch.estimatedCount} 人 · 预计变更 {delta(batch.estimatedDelta)} 积分
-                </p>
+                batch.operation === "reset" ? (
+                    <>
+                        <p>
+                            预计清零 {batch.estimatedCount} 人 · 已为零 {batch.alreadyZeroCount} 人 · 预计扣减 {Math.abs(batch.estimatedDelta)} 积分
+                            {batch.total > batch.estimatedCount + batch.alreadyZeroCount ? ` · 预计失败 ${batch.total - batch.estimatedCount - batch.alreadyZeroCount} 人` : ""}
+                        </p>
+                        <p>个人永久积分归账号所有。跨校成员使用同一份余额。以执行时的余额为准，实际扣减量可能与预览不同。</p>
+                    </>
+                ) : (
+                    <p>
+                        预计可调整 {batch.estimatedCount} 人 · 预计失败 {batch.total - batch.estimatedCount} 人 · 预计变更 {delta(batch.estimatedDelta)} 积分
+                    </p>
+                )
             ) : batch.status === "completed" ? (
                 <p role="status">
                     已完成 · 成功 {batch.successful} · 失败 {batch.failed} · 实际变更 {delta(batch.actualDelta)} 积分

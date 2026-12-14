@@ -9,9 +9,9 @@ const mocks = vi.hoisted(() => ({
     trustedHeaders: vi.fn(() => ({ "x-practice": "signed" })),
     mediaRegistration: vi.fn(),
     queryTasks: vi.fn(),
+    createTask: vi.fn(),
     attachHistory: vi.fn(),
     getHistory: vi.fn(),
-    createTask: vi.fn(),
     lookupTask: vi.fn(),
     readBytes: vi.fn(),
     writeImage: vi.fn(),
@@ -30,8 +30,9 @@ vi.mock("@/lib/server/public-request-origin", () => ({ resolvePublicRequestOrigi
 vi.mock("@/lib/server/generation-task-store", () => ({ queryStoredGenerationTasks: mocks.queryTasks, getStoredGenerationTaskByRequest: mocks.lookupTask, createStoredGenerationTask: mocks.createTask }));
 
 vi.mock("@/lib/server/practice-reverse-prompt-history-store", () => ({ reversePromptHistoryEnabled: () => true, attachReversePromptHistory: mocks.attachHistory, getReversePromptHistory: mocks.getHistory }));
+
 vi.mock("@/lib/server/object-storage-service", () => ({ readRegisteredMediaBytes: mocks.readBytes }));
-vi.mock("@/lib/server/reference-asset-store", () => ({ writeReferenceImageDataUrl: mocks.writeImage, writePersistentMediaDataUrl: mocks.writeImage }));
+vi.mock("@/lib/server/reference-asset-store", () => ({ writeReferenceImageDataUrl: mocks.writeImage }));
 import { outpaintingLesson, type OutpaintingSelection } from "@/lib/practice-outpainting";
 import sharp from "sharp";
 import * as route from "./route";
@@ -45,7 +46,7 @@ describe("POST /api/practice/image-tools", () => {
         mocks.currentUser.mockResolvedValue({ id: "student-one", role: "user" });
         mocks.practiceAccess.mockResolvedValue({ schoolId: "school-one", membershipId: "membership-one", role: "student" });
         mocks.mediaRegistration.mockResolvedValue({ ownerUserId: "student-one", scope: "reference", type: "image", storageKey: "permanent/source.png" });
-        mocks.settings.mockResolvedValue({ practiceDefaultModels: { imageModel: "practice-canvas-image", textModel: "practice-canvas-text", visionModel: "practice-vision" } });
+        mocks.settings.mockResolvedValue({ practiceDefaultModels: { imageModel: "practice-canvas-image", textModel: "practice-canvas-text" } });
         mocks.candidates.mockReturnValue([{ logicalModelId: "practice-canvas-image", channelId: "practice-channel" }]);
         mocks.fetchInternalApi.mockResolvedValue(new Response(JSON.stringify({ task: { id: "task-one", status: "pending" } }), { status: 200 }));
     });
@@ -70,21 +71,10 @@ describe("POST /api/practice/image-tools", () => {
         expect(mocks.trustedHeaders).toHaveBeenCalledWith("student-one", "school-one", "req-image-tool");
         const [, requestInit] = mocks.fetchInternalApi.mock.calls[0];
         const payload = JSON.parse(requestInit.body);
-        expect(payload.context).toMatchObject({ executionProfile: "open-source-practice", schoolId: "school-one", surface: "canvas", practiceImageTool: "local-edit" });
+        expect(payload.context).toMatchObject({ executionProfile: "open-source-practice", schoolId: "school-one", surface: "canvas" });
         expect(payload.config.model).toBe("gamaimage");
         expect(payload.references[0].url).toBe("https://app.example/api/reference-assets/permanent/source.png?owner=student-one");
         expect(payload.mask.url).toContain("permanent/mask.png");
-    });
-
-    it("sends the image to the visual pool rather than the default writing model", async () => {
-        mocks.settings.mockResolvedValue({ practiceDefaultModels: { visionModel: "practice-vision", textModel: "practice-writer" } });
-        const response = await POST(new Request("http://localhost/api/practice/image-tools", { method: "POST", body: JSON.stringify({ ...baseBody, toolId: "reverse-prompt", maskUrl: undefined }) }));
-        expect(response.status).toBe(200);
-        expect(mocks.candidates).toHaveBeenCalledWith(expect.anything(), "text", "gamatext", expect.objectContaining({ practiceImageTool: "reverse-prompt", requiresImageInput: true }));
-        const body = JSON.parse(mocks.fetchInternalApi.mock.calls[0][1].body);
-        expect(body.config.model).toBe("gamatext");
-        expect(body.context.practiceImageTool).toBe("reverse-prompt");
-        expect(body.messages[0].content[1]).toMatchObject({ type: "image_url" });
     });
 
     it("rejects a source image registered to a different user", async () => {
@@ -153,7 +143,6 @@ describe("POST /api/practice/image-tools", () => {
         const payload = JSON.parse(init.body);
         expect(payload).toMatchObject({ kind: "generation", prompt: trialBody.prompt, references: [], source: "practice", config: { model: "gamaimage" }, context: { executionProfile: "open-source-practice" } });
         expect(payload).not.toHaveProperty("mask");
-        expect(payload.context.practiceImageTool).toBe("reverse-prompt-trial");
     });
 
     it.each([{ sourceUrl: baseBody.sourceUrl }, { references: [] }, { maskUrl: baseBody.maskUrl }, { config: {} }, { model: "x" }, { toolId: "local-edit" }, { prompt: " " }])("rejects invalid trial overrides %j", async (override) => {

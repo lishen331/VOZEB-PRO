@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { isServer, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { App, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
@@ -23,12 +23,14 @@ import { useThemeStore } from "@/stores/use-theme-store";
 // import app code.
 const CANVAS_EDITOR_ROUTE = /^\/(?:canvas|drama-canvas)\/[^/]+/;
 
+let browserQueryClient: QueryClient | undefined;
+
 function createQueryClient() {
     return new QueryClient({
         defaultOptions: {
             queries: {
                 staleTime: 5 * 60_000,
-                gcTime: 15 * 60_000,
+                gcTime: isServer ? Infinity : 15 * 60_000,
                 retry: false,
                 refetchOnWindowFocus: false,
             },
@@ -36,18 +38,11 @@ function createQueryClient() {
     });
 }
 
-let browserQueryClient: QueryClient | undefined;
-
-function getQueryClient() {
-    // Never share cached server-rendered query data between requests.
-    if (typeof window === "undefined") return createQueryClient();
-    return (browserQueryClient ??= createQueryClient());
-}
-
 dayjs.locale("zh-cn");
 
 export function AppProviders({ children }: { children: ReactNode }) {
-    const queryClient = getQueryClient();
+    // Server-rendered query data belongs to the current request.
+    const queryClient = isServer ? createQueryClient() : (browserQueryClient ??= createQueryClient());
     const pathname = usePathname();
     const isCanvasEditorRoute = CANVAS_EDITOR_ROUTE.test(pathname || "");
     const globalTheme = useThemeStore((state) => state.theme);

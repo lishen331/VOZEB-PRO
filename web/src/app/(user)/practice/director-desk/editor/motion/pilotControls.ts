@@ -20,5 +20,5 @@ export function getPilotMovementIntent(pressedCodes: ReadonlySet<string>): Pilot
 
 export function isEditablePilotEventTarget(target: EventTarget | null) {
     if (!(target instanceof HTMLElement)) return false;
-    return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName);
+    return target.isContentEditable || Boolean(target.closest("input, textarea, select, button, .ant-select-dropdown"));
 }

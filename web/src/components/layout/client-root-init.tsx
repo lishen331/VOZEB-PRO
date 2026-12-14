@@ -9,6 +9,7 @@ import { SiteAnnouncementPopup } from "@/components/layout/site-announcement-pop
 import { applyPublicSystemSettings, useConfigStore } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { loadPublicSession, PUBLIC_SETTINGS_CHANGED_EVENT } from "@/stores/use-public-session-store";
+import { connectCanvasVideoJobs } from "@/lib/canvas-video-job-runtime";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -16,6 +17,11 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const installRoute = pathname === "/install";
     const setConfig = useConfigStore((state) => state.setConfig);
     const setUser = useUserStore((state) => state.setUser);
+    const userId = useUserStore((state) => state.user?.id || "");
+
+    useEffect(() => {
+        connectCanvasVideoJobs(userId);
+    }, [userId]);
 
     useEffect(() => {
         if (installRoute) return;

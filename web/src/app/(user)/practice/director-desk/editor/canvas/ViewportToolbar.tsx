@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ChangeEvent, type MutableRefObject } from "react";
 import { Box, Boxes, Camera, ChevronRight, Expand, Grid2X2, Grid3X3, Image, Move3D, Plus, Ratio, Route, Rotate3D, Scale3D, Trash2, UserPlus, Video, X, type LucideIcon } from "lucide-react";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { requestViewportCapture } from "../io/captureBridge";
 import { readLocalModelFile } from "../loaders/localModelImport";
 import { inspectCharacterModelFile, type CharacterAssetInspection } from "../loaders/characterAssetInspection";
@@ -893,7 +894,7 @@ export function ViewportToolbar({ getViewportCameraSnapshot, toolbarContainerRef
                         const boneMap = pendingCharacterImport.boneMap ?? {};
                         const mappingCount = Object.keys(boneMap).length;
                         const canAddAsCharacter = canImportCharacterFromInspection(pendingCharacterImport.report, boneMap);
-                        const boneNames = pendingCharacterImport.report.boneNames ?? [];
+                        const boneOptions = [{ value: "", label: "未映射" }, ...(pendingCharacterImport.report.boneNames ?? []).map((value) => ({ value, label: value }))];
 
                         return (
                             <>
@@ -926,30 +927,25 @@ export function ViewportToolbar({ getViewportCameraSnapshot, toolbarContainerRef
                                             {DIRECTOR_CHARACTER_BONE_PART_OPTIONS.map((part) => (
                                                 <label key={part.value}>
                                                     <span>{part.label}</span>
-                                                    <select
+                                                    <Select
                                                         aria-label={`映射 ${part.label}`}
+                                                        size="small"
                                                         value={boneMap[part.value] ?? ""}
-                                                        onChange={(event) =>
+                                                        options={boneOptions}
+                                                        onChange={(value) =>
                                                             setPendingCharacterImport((current) =>
                                                                 current
                                                                     ? {
                                                                           ...current,
                                                                           boneMap: {
                                                                               ...current.boneMap,
-                                                                              [part.value]: event.target.value || undefined,
+                                                                              [part.value]: value || undefined,
                                                                           },
                                                                       }
                                                                     : current,
                                                             )
                                                         }
-                                                    >
-                                                        <option value="">未映射</option>
-                                                        {boneNames.map((boneName) => (
-                                                            <option key={boneName} value={boneName}>
-                                                                {boneName}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                    />
                                                 </label>
                                             ))}
                                         </div>

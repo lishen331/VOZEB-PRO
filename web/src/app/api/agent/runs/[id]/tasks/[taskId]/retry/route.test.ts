@@ -14,6 +14,7 @@ vi.mock("next/server", async (importOriginal) => {
     return { ...actual, after: vi.fn((callback: () => unknown) => callback()) };
 });
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn(async () => ({ id: "user" })) }));
+vi.mock("@/lib/server/creative-agent-access", () => ({ canOpenCreativeAgent: vi.fn(async () => true) }));
 vi.mock("@/lib/auth/store", () => ({ getAuthSettings: mocks.getAuthSettings }));
 vi.mock("@/lib/server/agent-run-store", () => ({ getAgentRun: mocks.getAgentRun, updateAgentRunById: mocks.updateAgentRunById }));
 vi.mock("@/lib/server/generation-task-recovery-service", () => ({ runGenerationTaskRecoveryBatch: mocks.runGenerationTaskRecoveryBatch }));

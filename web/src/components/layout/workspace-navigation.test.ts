@@ -89,6 +89,46 @@ describe("workspaceNavItems", () => {
     });
 });
 
+describe("workspaceNavItems 无限画布 3.0 入口", () => {
+    const OAC_HREF = "https://www.test.gammablue-x.com/api/auth/entry?target=%2Fcanvas";
+
+    it("sits right below 无限画布 and opens the other system in the same tab", () => {
+        const items = workspaceNavItems({ featureModules: ALL_MODULES, menuPermissions: DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS, oacCanvasHref: OAC_HREF });
+        const order = items.map((item) => item.key);
+        expect(order.indexOf("canvas-3")).toBe(order.indexOf("canvas") + 1);
+        // external 只表示「站外地址、用原生 <a> 整页跳转」；newTab 才是新标签页，3.0 不走新标签页
+        expect(items.find((item) => item.key === "canvas-3")).toMatchObject({ label: "无限画布", badge: "3.0", href: OAC_HREF, group: "create", external: true, newTab: false });
+    });
+
+    it("is absent when the deployment has no oac url configured", () => {
+        expect(keys({ featureModules: ALL_MODULES, menuPermissions: DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS })).not.toContain("canvas-3");
+        expect(keys({ featureModules: ALL_MODULES, menuPermissions: DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS, oacCanvasHref: null })).not.toContain("canvas-3");
+    });
+
+    it("stays visible to guests so the home page can link to the other system", () => {
+        expect(keys({ featureModules: ALL_MODULES, oacCanvasHref: OAC_HREF })).toContain("canvas-3");
+    });
+
+    it("hides the entry when the role has no canvas menu permission", () => {
+        // 权限闸口留在 voz 入口：没有 canvas 权限的用户不该看到 3.0，更不该先跳到 oac 再被拦
+        const withoutCanvas = DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS.filter((permission) => permission !== "canvas");
+        const items = workspaceNavItems({ featureModules: ALL_MODULES, menuPermissions: withoutCanvas, oacCanvasHref: OAC_HREF });
+        expect(items.map((item) => item.key)).not.toContain("canvas-3");
+        // 其余入口不受影响，避免把整组创作菜单一起关掉
+        expect(items.map((item) => item.key)).toContain("drama");
+    });
+
+    it("hides the entry when the admin turns the canvas module off", () => {
+        const items = workspaceNavItems({ featureModules: { ...ALL_MODULES, canvas: false }, menuPermissions: DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS, oacCanvasHref: OAC_HREF });
+        expect(items.map((item) => item.key)).not.toContain("canvas-3");
+    });
+
+    it("keeps the existing canvas entry as the active one on canvas pages", () => {
+        const items = workspaceNavItems({ featureModules: ALL_MODULES, menuPermissions: DEFAULT_USER_NAVIGATION_MENU_PERMISSIONS, oacCanvasHref: OAC_HREF });
+        expect(workspaceNavActiveKey("/canvas/abc", items)).toBe("canvas");
+    });
+});
+
 describe("isHelpCenterVisible", () => {
     it("needs both the module switch and the role permission", () => {
         expect(isHelpCenterVisible(ALL_MODULES, ["help-center"])).toBe(false);

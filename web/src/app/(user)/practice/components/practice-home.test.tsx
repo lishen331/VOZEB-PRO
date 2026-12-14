@@ -16,12 +16,20 @@ describe("practice home contract", () => {
         expect(PRACTICE_SINGLE_ENTRY.title).toBe("单项练习");
         expect(PRACTICE_SINGLE_ENTRY.description).toContain("角色");
     });
-    it("lists the local tools next to the single-item entry, 3D desk first", () => {
-        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.id)).toEqual(["director-desk", "multi-angle", "reverse-prompt", "local-edit", "expression-reference", "ai-outpainting"]);
-        expect(PRACTICE_TOOL_ENTRIES.slice(2).map((tool) => tool.path)).toEqual(["/practice/reverse-prompt", "/practice/local-edit", "/practice/expression-reference", "/practice/ai-outpainting"]);
-        const multiAngle = PRACTICE_TOOL_ENTRIES.find((tool) => tool.id === "multi-angle");
-        expect(multiAngle?.path).toBe("/practice/multi-angle");
-        expect(multiAngle?.title).toBe("多角度练习");
+    it("lists the tools below the single-item entry in display order", () => {
+        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.id)).toEqual(["storyboard", "reverse-prompt", "video-reverse-prompt", "local-edit", "expression-reference", "image-lighting", "multi-angle", "director-desk", "ai-outpainting"]);
+        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.path)).toEqual([
+            "/practice/storyboard",
+            "/practice/reverse-prompt",
+            "/practice/video-reverse-prompt",
+            "/practice/local-edit",
+            "/practice/expression-reference",
+            "/practice/image-lighting",
+            "/practice/multi-angle",
+            "/practice/director-desk",
+            "/practice/ai-outpainting",
+        ]);
+        expect(PRACTICE_TOOL_ENTRIES.map((tool) => tool.title)).toEqual(["剧情/场景推演", "图片反推提示词", "视频反推提示词", "局部编辑", "标签参考", "图片打光", "多角度练习", "3D 导演台", "AI 扩图"]);
     });
     it("guards the script entry with the admin-controlled script flag", async () => {
         const source = await (await import("node:fs/promises")).readFile(new URL("./practice-home.tsx", import.meta.url), "utf8");

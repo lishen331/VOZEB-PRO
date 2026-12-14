@@ -8,6 +8,7 @@ import { GENERATION_TASK_RETENTION_MS } from "@/lib/server/generation-task-reten
 import type { PracticeExecutionProfile } from "@/lib/practice-domain";
 import type { StoredTaskBilling } from "@/lib/server/generation-task-types";
 import type { DramaStoryBatch } from "@/lib/server/drama-lab-story-task-types";
+import type { ShotTime } from "@/lib/practice-video-reverse";
 
 type TextTaskStatus = "pending" | "running" | "success" | "error" | "cancelled";
 
@@ -43,14 +44,15 @@ export type TextTask = GenerationTaskContext & {
     attempts?: GenerationAttempt[];
     attemptNo?: number;
     storyBatch?: DramaStoryBatch;
+    videoReverseTimeline?: ShotTime[];
 };
 
-export async function createTextTask(input: Omit<TextTask, "id" | "status" | "createdAt" | "updatedAt">) {
+export async function createTextTask(input: Omit<TextTask, "id" | "status" | "createdAt" | "updatedAt">, id: string = randomUUID()) {
     const now = Date.now();
     const task: TextTask = {
         ...input,
         config: { ...input.config, executionProfile: input.executionProfile || input.config.executionProfile },
-        id: randomUUID(),
+        id,
         status: "pending",
         createdAt: now,
         updatedAt: now,
@@ -75,6 +77,6 @@ export function touchTextTask(id: string) {
     return touchStoredGenerationTask("text", id, Date.now(), GENERATION_TASK_RETENTION_MS);
 }
 
-export function updateTextTask(id: string, patch: Partial<Pick<TextTask, "config" | "candidateConfigs" | "attempts" | "attemptNo" | "upstream" | "billing" | "storyBatch" | "result">>) {
+export function updateTextTask(id: string, patch: Partial<Pick<TextTask, "config" | "candidateConfigs" | "attempts" | "attemptNo" | "upstream" | "billing" | "storyBatch" | "result" | "videoReverseTimeline">>) {
     return mutateStoredGenerationTask<TextTask>("text", id, GENERATION_TASK_RETENTION_MS, (task) => ({ ...task, ...patch }));
 }

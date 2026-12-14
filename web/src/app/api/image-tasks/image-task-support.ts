@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getAuthSettings, type GenerationPointMultipliers } from "@/lib/auth/store";
 import { imageTaskPointMultiplier } from "@/lib/image-generation-params";
 import { buildImageTaskPrompt } from "@/lib/image-reference-prompt";
+import { IMAGE_LIGHTING_TOOL } from "@/lib/practice-image-lighting";
 import { dedupeImageResults } from "@/lib/image-result-dedupe";
 import { configureServerProxyDispatcher } from "@/lib/server/proxy-dispatcher";
 import { fetchInternalApi, isInternalApiBaseUrl, resolveInternalOrigin } from "@/lib/server/internal-origin";
@@ -75,9 +76,15 @@ export function publicTask(task: ImageTask) {
     };
 }
 
-export function sanitizeConfigs(config: ImageTaskConfig | undefined, settings: Awaited<ReturnType<typeof getAuthSettings>>, executionProfile: "production" | "open-source-practice" = "production", context?: GenerationTaskContext): ImageTaskConfig[] {
+export function sanitizeConfigs(
+    config: ImageTaskConfig | undefined,
+    settings: Awaited<ReturnType<typeof getAuthSettings>>,
+    executionProfile: "production" | "open-source-practice" = "production",
+    context?: GenerationTaskContext,
+    referenceCount?: number,
+): ImageTaskConfig[] {
     const requestedModel = config?.model || settings.defaultModels.imageModel;
-    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile });
+    const candidates = resolvePracticeGenerationCandidates(settings, "image", requestedModel, { ...(context || {}), executionProfile }, referenceCount);
     return candidates.map((resolved) => {
         // 只有 RunningHub 工作流候选才挂工作流配置。练习池选出的普通渠道（OpenAI、模汇等）
         // 挂上去会抛「练习工作流渠道不可用」，画布生图在建任务前就失败。
@@ -864,7 +871,7 @@ export async function buildImageEditFormData(task: ImageTask, quality: string | 
     formData.set("prompt", task.upstreamPrompt || buildImageTaskPrompt(task));
     if (task.config.outputMode !== "layers") formData.set("n", "1");
     const wcapis = task.config.advancedConfig?.protocol === "wcapis-gpt-image";
-    if (includeCompatibilityFields && !wcapis) formData.set("response_format", responseFormat);
+    if (includeCompatibilityFields && !wcapis && task.practiceImageTool !== IMAGE_LIGHTING_TOOL) formData.set("response_format", responseFormat);
     if (includeCompatibilityFields || wcapis) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
     if (quality) formData.set("quality", quality);
     if (requestSize) formData.set("size", requestSize);

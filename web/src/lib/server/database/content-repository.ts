@@ -541,9 +541,9 @@ export class GenerationLogsRepository {
             `
             INSERT INTO generation_logs (
                 id, user_id, conversation_id, username, display_name, kind, source, status, title, prompt, model, summary,
-                duration_ms, count, success_count, fail_count, request_snapshot, task_id, error, created_at, updated_at, completed_at
+                duration_ms, count, success_count, fail_count, request_snapshot, task_id, error, created_at, updated_at, completed_at, school_id, practice_image_tool
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24)
             ON CONFLICT (id) DO UPDATE SET
                 conversation_id = EXCLUDED.conversation_id,
                 username = EXCLUDED.username,
@@ -562,7 +562,9 @@ export class GenerationLogsRepository {
                 request_snapshot = EXCLUDED.request_snapshot,
                 task_id = EXCLUDED.task_id,
                 error = EXCLUDED.error,
-                completed_at = EXCLUDED.completed_at
+                completed_at = EXCLUDED.completed_at,
+                school_id = COALESCE(EXCLUDED.school_id, generation_logs.school_id),
+                practice_image_tool = COALESCE(EXCLUDED.practice_image_tool, generation_logs.practice_image_tool)
             WHERE generation_logs.user_id = EXCLUDED.user_id
             RETURNING *
             `,
@@ -589,6 +591,8 @@ export class GenerationLogsRepository {
                 log.createdAt,
                 log.updatedAt,
                 log.completedAt || null,
+                log.schoolId || null,
+                log.practiceImageTool || null,
             ],
         );
         if (!result.rows[0]) throw new Error("generation log id belongs to another user");

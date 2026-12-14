@@ -36,6 +36,14 @@ describe("generation task scheduler", () => {
         expect(await claimDueGenerationTasks({ workerId: "ordinary", now: 1_000 })).toEqual([]);
         expect(await getNextGenerationTaskDueAt(1_000)).toBeUndefined();
     });
+
+    it("queues an unscheduled task once without rearming a duplicate submission", async () => {
+        mocks.records = [{ ...record("new", 900), status: "pending", executionPhase: "created", nextPollAt: undefined }];
+        const queue = { executionPhase: "queued", nextPollAt: 900 } as const;
+        await expect(scheduleGenerationTask("image", "new", queue, { onlyUnscheduled: true })).resolves.toMatchObject({ executionPhase: "queued", nextPollAt: 900 });
+        await expect(scheduleGenerationTask("image", "new", { ...queue, nextPollAt: 1000 }, { onlyUnscheduled: true })).resolves.toBeNull();
+        expect(mocks.records[0].nextPollAt).toBe(900);
+    });
     it("claims each due task once and only renews the current owner lease", async () => {
         const claimed = await claimDueGenerationTasks({ workerId: "worker-one", now: 1_000, leaseMs: 60_000 });
 

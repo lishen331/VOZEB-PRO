@@ -103,7 +103,7 @@ function start(item: Pending) {
     const id = job.id;
     if (jobs.has(id)) return;
     if (!navigator.locks || !navigator.storage?.getDirectory || !window.VideoEncoder || !window.VideoDecoder || !navigator.gpu) {
-        update(id, { phase: "failed", message: "当前设备不支持本机视频处理，请用开启硬件加速的 Chrome 或 Edge" });
+        update(id, { phase: "failed", message: "当前浏览器无法启动视频处理，请在 Chrome 或 Edge 中开启图形加速后重试" });
         return;
     }
     const controller = new AbortController();
@@ -160,13 +160,13 @@ function start(item: Pending) {
                         await root.removeEntry(directory, { recursive: true }).catch(() => undefined);
                         write(item, true);
                     }
-                    update(id, { phase: "failed", message: error instanceof Error ? error.message : "本机视频任务失败" });
+                    update(id, { phase: "failed", message: error instanceof Error ? error.message : "视频处理失败" });
                 }
             }),
         )
         .then(() => undefined)
         .catch((error: unknown) => {
-            if (!signal.aborted) update(id, { phase: "failed", message: error instanceof Error ? error.message : "无法启动本机视频任务" });
+            if (!signal.aborted) update(id, { phase: "failed", message: error instanceof Error ? error.message : "无法启动视频处理" });
         })
         .finally(() => {
             if (jobs.get(id)?.controller === controller) jobs.delete(id);
@@ -190,7 +190,7 @@ function runWorker(job: CanvasVideoJob, sourceUrl: string, directory: string, si
         if (signal.aborted) return abort();
         worker.onerror = (event) => {
             cleanup();
-            reject(new Error(event.message || "本地视频引擎加载失败"));
+            reject(new Error(event.message || "视频处理组件加载失败"));
         };
         worker.onmessage = ({ data }) => {
             if (data.type === "progress") update(job.id, { phase: "processing", percent: data.percent });

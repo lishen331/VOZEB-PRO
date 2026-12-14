@@ -101,9 +101,11 @@ export function PreviewGroup({ children }: { children?: ReactNode }) {
         </GroupContext.Provider>
     );
 }
-function ImageLightbox({
+export function ImageLightbox({
     src,
     alt,
+    trigger,
+    onOpen,
     onClose,
     onPrev,
     onNext,
@@ -113,6 +115,8 @@ function ImageLightbox({
 }: {
     src: string | null;
     alt?: string;
+    trigger?: ReactNode;
+    onOpen?: () => void;
     onClose: () => void;
     onPrev?: () => void;
     onNext?: () => void;
@@ -121,11 +125,12 @@ function ImageLightbox({
     popupStyles?: ImagePopupStyles;
 }) {
     return (
-        <DialogPrimitive.Root open={src !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
+        <DialogPrimitive.Root open={src !== null} onOpenChange={(next) => (next ? onOpen?.() : onClose())}>
+            {trigger && <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>}
             <DialogPrimitive.Portal container={typeof document === "undefined" ? undefined : getContainer?.()}>
                 <DialogPrimitive.Overlay
                     style={popupStyles?.mask}
-                    className="ant-image-preview-mask fixed inset-0 z-[1100] bg-black/85 backdrop-blur-md data-[state=closed]:hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
+                    className="ant-image-preview-mask fixed inset-0 z-[1100] bg-black/85 backdrop-blur-md data-[state=closed]:hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none"
                 />
                 <DialogPrimitive.Content
                     aria-describedby={undefined}

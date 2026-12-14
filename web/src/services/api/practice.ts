@@ -39,6 +39,9 @@ export type PracticeSessionInput = {
 };
 
 export const practiceApi = {
+    getStats() {
+        return request<{ total: number }>("/api/practice/stats");
+    },
     listModules() {
         return request<{ modules: PracticeModuleCapability[]; projects: Record<PracticeProjectKind, boolean> }>("/api/practice/modules");
     },

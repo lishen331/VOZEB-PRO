@@ -1,6 +1,7 @@
 import { generationModelId } from "@/lib/server/generation-channel";
 import { recordGenerationTaskLogResult } from "@/lib/server/generation-log-task-service";
 import type { ImageTask } from "@/lib/server/image-task-store";
+import { completedPracticeImageTool } from "@/lib/server/practice-image-completion";
 
 import { resultTargetSize } from "./image-task-size";
 
@@ -38,12 +39,14 @@ export async function writeImageGenerationLog(
               ]
             : [];
     });
+    const practiceImageTool = task.executionProfile === "open-source-practice" && task.schoolId && status === "success" ? completedPracticeImageTool(task) : undefined;
     return recordGenerationTaskLogResult({
         logId: task.generationLogId,
         slotId: task.generationSlotId,
         clientRequestId: task.clientRequestId,
         taskId: task.id,
         userId: task.userId,
+        ...(practiceImageTool ? { schoolId: task.schoolId, practiceImageTool } : {}),
         username: task.username,
         displayName: task.displayName,
         kind: "image",

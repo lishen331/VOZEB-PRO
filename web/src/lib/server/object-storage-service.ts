@@ -52,12 +52,12 @@ export async function persistExternalMediaIfEnabled(input: ExternalMediaWriteInp
     }
 }
 
-export async function createExternalMediaReadUrl(request: Request, registration: LocalMediaRegistration) {
+export async function createExternalMediaReadUrl(request: Request | null, registration: LocalMediaRegistration) {
     if (registration.storageProvider !== "object" || !registration.externalObjectKey) return null;
     if (registration.expiresAt && Date.parse(registration.expiresAt) <= Date.now()) return null;
     const config = await getObjectStorageRuntimeConfig();
     assertRegistrationConfig(config, registration);
-    const variant = requestedImageVariant(request, registration.mimeType);
+    const variant = request && requestedImageVariant(request, registration.mimeType);
     if (variant) {
         try {
             return await createObjectImagePreviewReadUrl(config, registration.externalObjectKey, variant.width, registration.storageKey);
@@ -66,7 +66,7 @@ export async function createExternalMediaReadUrl(request: Request, registration:
             // 如果预览图 URL 生成失败，降级到原图
         }
     }
-    const download = new URL(request.url).searchParams.get("download") === "original";
+    const download = request && new URL(request.url).searchParams.get("download") === "original";
     return signObjectRead(config, {
         key: registration.externalObjectKey,
         contentType: registration.mimeType || undefined,

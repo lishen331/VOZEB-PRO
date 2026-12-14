@@ -211,6 +211,8 @@ function recordStandaloneGenerationTaskLog(input: GenerationTaskLogResultInput) 
         id: `${input.kind}-task:${input.taskId}`,
         taskId: input.taskId,
         userId: input.userId,
+        schoolId: input.schoolId,
+        practiceImageTool: input.practiceImageTool,
         username: input.username,
         displayName: input.displayName,
         kind: input.kind,

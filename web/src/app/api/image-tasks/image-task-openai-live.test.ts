@@ -152,6 +152,40 @@ describe("OpenAI image provider over a live compatible fixture", () => {
         }
     });
 
+    it("uses the provider's default response format for JSON lighting edits", async () => {
+        const fixture = createProtocolFixtureServer();
+        await new Promise<void>((resolve) => fixture.server.listen(0, "127.0.0.1", resolve));
+        const address = fixture.server.address();
+        if (!address || typeof address === "string") throw new Error("Protocol fixture did not bind a TCP port");
+        const origin = `http://127.0.0.1:${address.port}`;
+        const task = liveImageTask(origin, {
+            kind: "edit",
+            source: "practice",
+            practiceImageTool: "image-lighting",
+            references: [{ type: "image/png", dataUrl: PNG_DATA_URL }],
+            config: {
+                baseUrl: origin,
+                apiKey: "fixture-key",
+                apiFormat: "openai",
+                model: "mock-image",
+                channelId: "fixture-lighting-edit",
+                advancedConfig: { ...emptyAdvancedConfig(), protocol: "newapi", referenceRule: "json", imageResponseFormat: "url" },
+            },
+        });
+
+        try {
+            await expect(runOpenAiImageTask(task, origin, origin, "", true)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/png;base64,iVBOR/) });
+            expect(fixture.requests).toHaveLength(1);
+            const request = fixture.requests[0];
+            expect(request.path).toBe("/v1/images/edits");
+            const body = JSON.parse(request.body.toString("utf8"));
+            expect(body).toMatchObject({ model: "mock-image", images: [{ image_url: PNG_DATA_URL }], output_format: "png" });
+            expect(body).not.toHaveProperty("response_format");
+        } finally {
+            await new Promise<void>((resolve, reject) => fixture.server.close((error?: Error) => (error ? reject(error) : resolve())));
+        }
+    });
+
     it("sends response_format url in New API multipart edits when the model is configured for URL results", async () => {
         const fixture = createProtocolFixtureServer();
         await new Promise<void>((resolve) => fixture.server.listen(0, "127.0.0.1", resolve));

@@ -856,6 +856,18 @@ describe("generation task recovery service", () => {
         expect(result).toMatchObject({ claimed: 1, pending: 1, failed: 0 });
     });
 
+    it("settles an explicit text failure during manual review without submitting again", async () => {
+        const task = { id: "text-review", userId: "user-one", status: "running", upstream: { id: "upstream-original" }, config: { channelId: "channel-one", apiFormat: "openai" } };
+        mocks.claim.mockResolvedValue([{ ...lease(), id: task.id, type: "text", status: "running", executionPhase: "polling" }]);
+        mocks.getTextTask.mockResolvedValue(task);
+        mocks.runTextTaskStep.mockResolvedValue({ state: "failed", error: "模型处理失败", retryReason: "upstream_failed" });
+        mocks.prepareTextTaskAutomaticRetry.mockResolvedValue({ ...task, upstream: undefined });
+
+        await expect(runGenerationTaskRecoveryBatch({ origin: "http://internal", workerId: "worker-one", userRequested: true })).resolves.toMatchObject({ failed: 1 });
+        expect(mocks.prepareTextTaskAutomaticRetry).not.toHaveBeenCalled();
+        expect(mocks.markTextTaskFailed).toHaveBeenCalledWith(task, "模型处理失败");
+    });
+
     it("stops after the second explicit upstream text failure", async () => {
         const task = { id: "text-retry-exhausted", userId: "user-one", status: "running", attemptNo: 2, upstream: { id: "upstream-failed-again" }, config: { channelId: "channel-one", apiFormat: "openai", advancedConfig: { protocol: "custom" } } };
         mocks.claim.mockResolvedValue([{ ...lease(), id: task.id, userId: task.userId, type: "text", status: "running", executionPhase: "polling" }]);

@@ -149,6 +149,64 @@ test("既有批量调整 API 保持整批一致", async ({ browser, page }, test
     expect((await findMember(request, school.id, second.id)).permanentPoints).toBe(second.permanentPoints + 2);
 });
 
+test("按范围清零个人永久积分并保留未选中的余额", async ({ browser, page }, testInfo) => {
+    test.skip(!process.env.VOZEB_PRO_E2E_DATABASE_URL, "按范围调账使用 PostgreSQL");
+    const request = page.request;
+    const suffix = randomUUID().slice(0, 8);
+    const username = `reset_manager_${suffix}`;
+    const school = await createSchool(request, `清零验收学校 ${suffix}`, username);
+    const manager = await createAuthenticatedE2EContext(browser, BASE_URL, { username, password: PASSWORD }, e2eProjectContextOptions(testInfo.project.name));
+    try {
+        const students = await apiData<SchoolMember[]>(
+            await manager.request.post("/api/school/members", {
+                data: {
+                    rows: [
+                        { username: `reset_funded_${suffix}`, displayName: "待清零学生", password: PASSWORD, role: "student" },
+                        { username: `reset_zero_${suffix}`, displayName: "零余额学生", password: PASSWORD, role: "student" },
+                    ],
+                },
+            }),
+        );
+        const funded = students.find((student) => student.displayName === "待清零学生")!;
+        const zero = students.find((student) => student.displayName === "零余额学生")!;
+        for (const [member, expected] of [
+            [funded, 8.75],
+            [zero, 0],
+        ] as const) {
+            const before = (await findMember(request, school.id, member.id)).permanentPoints;
+            if (before !== expected) await adjust(request, school.id, member.id, { operation: before > expected ? "debit" : "credit", amount: Math.abs(before - expected), reason: "清零验收准备", idempotencyKey: randomUUID() });
+        }
+        const endpoint = `/api/admin/schools/${school.id}/points-batches`;
+        await expectStatus(manager.request.post(endpoint, { data: { scope: "student", operation: "reset", reason: "未授权" } }), 403);
+        await page.goto("/admin?section=schools");
+        await expect(page.locator("[data-hydrated='true']")).toBeVisible();
+        await page.getByPlaceholder("搜索学校名称").filter({ visible: true }).fill(school.name);
+        await page.locator("tbody tr, [data-school-card]").filter({ hasText: school.name }).getByRole("button", { name: "成员", exact: true }).filter({ visible: true }).click();
+        await page.getByRole("button", { name: "批量调整积分", exact: true }).click();
+        const form = page.getByRole("dialog", { name: "批量调整个人永久积分" });
+        await form.getByRole("combobox", { name: "调整方向" }).click();
+        await page.getByRole("option", { name: "清零", exact: true }).click();
+        await expect(form.getByRole("spinbutton")).toHaveCount(0);
+        await expect(form.getByRole("button", { name: "预览调整" })).toBeDisabled();
+        await form.getByRole("combobox", { name: "账号范围" }).click();
+        await page.getByRole("option", { name: "仅学生", exact: true }).click();
+        await form.getByRole("textbox", { name: "调整原因" }).fill("学期清零验收");
+        await form.getByRole("button", { name: "预览调整" }).click();
+        const preview = page.getByRole("dialog", { name: "预览积分调整" });
+        await expectDialogWithinViewport(preview);
+        await expect(preview.getByRole("group", { name: "批次汇总" })).toContainText("预计清零 1 人 · 已为零 1 人 · 预计扣减 8.75 积分");
+        await expect(preview.getByText(/跨校成员使用同一份余额/)).toBeVisible();
+        expect((await findMember(request, school.id, funded.id)).permanentPoints).toBe(8.75);
+        await preview.getByRole("button", { name: "确认清零" }).click();
+        const result = page.getByRole("dialog", { name: "积分批次结果" });
+        await expect(result.getByRole("group", { name: "批次汇总" })).toContainText("成功 2 · 失败 0 · 实际变更 -8.75 积分");
+        await expect(result.getByText("无需变更", { exact: true })).toBeVisible();
+        expect((await findMember(request, school.id, funded.id)).permanentPoints).toBe(0);
+    } finally {
+        await manager.close();
+    }
+});
+
 test("按范围预览、执行并查询学校积分批次", async ({ browser, page }, testInfo) => {
     const request = page.request;
     test.skip(!process.env.VOZEB_PRO_E2E_DATABASE_URL, "按范围调账使用 PostgreSQL");

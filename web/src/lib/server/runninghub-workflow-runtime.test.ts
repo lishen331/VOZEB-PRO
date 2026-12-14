@@ -528,6 +528,7 @@ describe("practice canvas model pool", () => {
         const settings = { logicalModels, systemChannels: channels, practiceModelPool: { pools: { vision: { "disabled-vision": false } } } };
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "gamatext", context).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
+        expect(resolvePracticeCanvasPoolCandidates(settings, "text", "", true).map((candidate) => candidate.channelId)).toEqual(["picture-reader"]);
         expect(resolvePracticeGenerationCandidates({ ...settings, systemChannels: channels.slice(1) }, "text", "gamatext", context)).toEqual([]);
     });
 
@@ -635,6 +636,34 @@ describe("practice canvas model pool", () => {
         expect(channelModelBoundForPractice(settings.logicalModels, "openai", "Models/Agnes-Video-2.5")).toBe(true);
         expect(channelModelBoundForPractice(settings.logicalModels, "openai", "agnes-video-v2.0")).toBe(false);
     });
+
+    it("uses saved per-model reference-image capabilities for all MiniMax practice pool candidates", () => {
+        const models = ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"];
+        const channel = poolChannel({ id: "minimax-video", capability: "video", models });
+        const settings = {
+            systemChannels: [channel],
+            logicalModels: models.map((model) => ({
+                id: model,
+                name: model,
+                capability: "video" as const,
+                enabled: true,
+                bindings: [
+                    {
+                        id: `minimax-video:${model}`,
+                        channelId: "minimax-video",
+                        upstreamModel: model,
+                        enabled: true,
+                        priority: 1,
+                        capabilityProfile: { supportsReferenceImage: true },
+                    },
+                ],
+            })),
+        } as never as Parameters<typeof resolvePracticeCanvasPoolCandidates>[0];
+
+        for (const model of models) {
+            expect(resolvePracticeCanvasPoolCandidates(settings, "video", model)).toMatchObject([{ upstreamModel: model, capabilityProfile: { supportsReferenceImage: true } }]);
+        }
+    });
 });
 
 /** 练习池夹具：给每个渠道的每个模型配一个启用的逻辑模型和绑定，否则新规则会把候选全部排除。 */
@@ -696,22 +725,19 @@ describe("standalone practice image tools", () => {
         expect(resolvePracticeCanvasPoolCandidates(excluded, "text", "", true).map((item) => item.channelId)).toEqual(["plain"]);
     });
 
-    it("uses vision pool bindings without touching production traffic", () => {
+    it("uses the practice vision pool without touching production traffic", () => {
         const context = { executionProfile: "open-source-practice", practiceImageTool: "reverse-prompt" } as const;
         expect(resolvePracticeGenerationCandidates(settings, "text", "gamatext", context).map((item) => item.channelId)).toEqual(["vision-practice"]);
         expect(resolvePracticeGenerationCandidates(settings, "text", "vision-model", context)).toEqual([]);
         expect(resolvePracticeGenerationCandidates(settings, "text", "practice-vision", undefined).map((item) => item.channelId)).toEqual(["vision-production"]);
     });
 
-    it("keeps local edit on the native mask pool and reference-only edits on the reference pool", () => {
+    it("honors the practice pool selection and does not use a reference-only binding for masked edits", () => {
         const context = { executionProfile: "open-source-practice", practiceImageTool: "local-edit" } as const;
-        expect(
-            resolvePracticeGenerationCandidates(settings, "image", "gamaimage", context)
-                .map((item) => item.channelId)
-                .sort(),
-        ).toEqual(["mask-practice", "overflow-practice"]);
-        expect(resolvePracticeGenerationCandidates(settings, "image", "other-edit", context)).toEqual([]);
-        const customOnly = { ...settings, systemChannels: settings.systemChannels.filter((item) => item.id !== "mask-practice" && item.id !== "overflow-practice") };
+        const scoped = { ...settings, practiceModelPool: { pools: { image: { "other-image": false } } } };
+        expect(resolvePracticeGenerationCandidates(scoped, "image", "gamaimage", context).map((item) => item.channelId)).toEqual(["mask-practice"]);
+        expect(resolvePracticeGenerationCandidates(scoped, "image", "other-edit", context)).toEqual([]);
+        const customOnly = { ...scoped, systemChannels: scoped.systemChannels.filter((item) => item.id !== "mask-practice") };
         expect(resolvePracticeGenerationCandidates(customOnly, "image", "gamaimage", context)).toEqual([]);
         expect(resolvePracticeGenerationCandidates(customOnly, "image", "gamaimage", { ...context, practiceImageTool: "expression-reference" }).map((item) => item.channelId)).toEqual(["reference-only"]);
     });

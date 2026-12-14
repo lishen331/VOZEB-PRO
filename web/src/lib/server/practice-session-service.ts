@@ -24,7 +24,6 @@ import { normalizeIpReferences, recordIpReferenceUsage, validateIpReferences } f
 import type { RunningHubWorkflowCode, RunningHubWorkflowConfig } from "@/lib/auth/store-types";
 import type { RunningHubWorkflowInputField } from "@/lib/auth/store-types";
 import { resolveEnabledWorkflow, runningHubWorkflowConfigFingerprint } from "./runninghub-workflow-domain";
-import { resolvePracticeCanvasPoolCandidates } from "./runninghub-workflow-runtime";
 
 export type PracticeSessionCreateInput = {
     module: PracticeModuleKind;
@@ -474,12 +473,11 @@ async function defaultResolveModel(module: PracticeModuleKind, requestedLogicalM
 }
 
 export function resolvePracticeModelFromSettings(settings: Awaited<ReturnType<typeof getAuthSettings>>, module: PracticeModuleKind, requestedLogicalModelId?: string, requestedWorkflowCode?: string): PracticeModelResolution {
-    // 多角度练习走画布 image 池：随机命中任一 open-source-practice image 渠道，
-    // 不走 RunningHub workflow 匹配路径，行为与画布 gamaimage 一致。
-    if (module === "storyboard-image" && (!requestedWorkflowCode || requestedWorkflowCode === "gamaimage") && (requestedLogicalModelId || "").trim().toLowerCase() === "gamaimage") {
-        if (!resolvePracticeCanvasPoolCandidates(settings, "image").length) throw new PracticeServiceError("练习 image 池暂无可用渠道", 503, "PRACTICE_MODEL_UNAVAILABLE");
+    // Do not pin a concrete model before checking the reference-edit capability in the task router.
+    if (module === "storyboard-image" && requestedWorkflowCode === "gamaimage" && requestedLogicalModelId?.trim().toLowerCase() === "gamaimage") {
         return { logicalModelId: "gamaimage", capability: "image" };
     }
+    if (requestedLogicalModelId?.trim().toLowerCase() === "gamaimage") throw new PracticeServiceError("当前练习模块没有可用的开源模型", 503, "PRACTICE_MODEL_UNAVAILABLE");
     const capability = module === "script" ? "text" : module === "storyboard-video" ? "video" : module === "dubbing" || module === "music" ? "audio" : "image";
     const expectedCode =
         requestedWorkflowCode ||
@@ -606,8 +604,28 @@ function postgresSessionStore(): PracticeSessionListStore {
 type FileDatabase = { version: 1; sessions: PracticeSessionRecord[] };
 const FILE_NAME = "practice-sessions.json";
 
+function readFilePracticeSessionDb() {
+    return readJsonDataFile<FileDatabase>(FILE_NAME, { version: 1, sessions: [] });
+}
+
+export async function countFilePracticeSessions(scope: PracticeTenantScope, successfulImageTasks: ReadonlySet<string>) {
+    const batches = new Set<string>();
+    let sessions = 0;
+    for (const session of (await readFilePracticeSessionDb()).sessions) {
+        if (session.userId !== scope.ownerUserId || session.schoolId !== scope.schoolId) continue;
+        const shot = session.module === "storyboard-image" ? parseMultiAngleHistoryShot(object(session.input).multiAngle) : null;
+        if (!shot) {
+            sessions += 1;
+            continue;
+        }
+        const reference = Array.isArray(session.taskRefs) ? object(session.taskRefs[0]) : {};
+        if (session.status === "success" || (typeof reference.taskId === "string" && successfulImageTasks.has(reference.taskId))) batches.add(shot.batchId);
+    }
+    return sessions + batches.size;
+}
+
 function fileSessionStore(): PracticeSessionListStore {
-    const read = () => readJsonDataFile<FileDatabase>(FILE_NAME, { version: 1, sessions: [] });
+    const read = readFilePracticeSessionDb;
     return {
         async getByRequest(scope, clientRequestId) {
             return (

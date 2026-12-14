@@ -1,4 +1,5 @@
 import type { OutpaintingSnapshot } from "@/lib/practice-outpainting";
+import type { LightingSnapshot } from "@/lib/practice-image-lighting";
 import type { CanvasEmotionSelection } from "@/app/(user)/canvas/utils/canvas-emotion-prompt";
 import { randomUUID } from "crypto";
 
@@ -75,6 +76,7 @@ export type ImageTask = GenerationTaskContext & {
     upstreamPrompt?: string;
     practiceExpression?: CanvasEmotionSelection;
     practiceOutpainting?: OutpaintingSnapshot & { sourceUrl: string };
+    practiceLighting?: LightingSnapshot;
     /** 无限练习工作流参数（width/height 等），提交 RunningHub 时并入 businessInput。 */
     workflowInput?: Record<string, unknown>;
     references: ImageTaskReference[];
@@ -92,12 +94,12 @@ export type ImageTask = GenerationTaskContext & {
 };
 
 const TASK_STALE_MS = 3 * 60 * 1000;
-export async function createImageTask(input: Omit<ImageTask, "id" | "status" | "createdAt" | "updatedAt">) {
+export async function createImageTask(input: Omit<ImageTask, "id" | "status" | "createdAt" | "updatedAt">, id: string = randomUUID()) {
     const now = Date.now();
     const task: ImageTask = {
         ...input,
         config: { ...input.config, executionProfile: input.executionProfile || input.config.executionProfile },
-        id: randomUUID(),
+        id,
         status: "pending",
         createdAt: now,
         updatedAt: now,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, History, Sparkles, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { App } from "@/components/gamma-ui/gamma-ant-app";
+import { Select } from "@/components/gamma-ui/gamma-ant-select";
 import { GammaButton } from "@/components/gamma-ui/gamma-button";
 import {
     centeredOutpainting,
@@ -37,7 +38,6 @@ const handles = [
     ["左", "left", null],
 ] as const;
 const panel = "min-w-0 rounded-2xl border border-[var(--gm-border)] bg-[var(--gm-surface)] p-4 sm:p-5";
-const selectClass = "w-full rounded-lg border border-[var(--gm-border)] bg-[var(--gm-surface)] p-2.5 text-sm";
 const initialSelection = (): OutpaintingSelection => ({ padding: emptyOutpaintingPadding(), ratio: "original", resolution: "2k" });
 const ratioLabel = (ratio: OutpaintingRatio) => (ratio === "free" ? "自由比例" : ratio === "original" ? "原图比例" : ratio);
 type Source = Pick<UploadedImage, "url" | "width" | "height">;
@@ -315,23 +315,23 @@ export default function OutpaintingWorkbench() {
                         </div>
                         <label className="block space-y-1 text-sm">
                             <span>扩图比例</span>
-                            <select className={selectClass} disabled={busy || uploading} value={ratio} onChange={(event) => changeRatio(event.target.value as OutpaintingRatio)}>
-                                {OUTPAINTING_RATIOS.filter((item) => item !== "free" || ratio === "free").map((item) => (
-                                    <option key={item} value={item}>
-                                        {ratioLabel(item)}
-                                    </option>
-                                ))}
-                            </select>
+                            <Select
+                                aria-label="扩图比例"
+                                disabled={busy || uploading}
+                                value={ratio}
+                                onChange={changeRatio}
+                                options={OUTPAINTING_RATIOS.filter((item) => item !== "free" || ratio === "free").map((value) => ({ value, label: ratioLabel(value) }))}
+                            />
                         </label>
                         <label className="block space-y-1 text-sm">
                             <span>输出分辨率</span>
-                            <select className={selectClass} disabled={busy || uploading} value={resolution} onChange={(event) => updateSelection({ ...selection, resolution: event.target.value as OutpaintingSelection["resolution"] })}>
-                                {OUTPAINTING_RESOLUTIONS.map((item) => (
-                                    <option key={item} value={item}>
-                                        {item.toUpperCase()} · {OUTPAINTING_LONG_EDGES[item]}px
-                                    </option>
-                                ))}
-                            </select>
+                            <Select
+                                aria-label="输出分辨率"
+                                disabled={busy || uploading}
+                                value={resolution}
+                                onChange={(resolution) => updateSelection({ ...selection, resolution })}
+                                options={OUTPAINTING_RESOLUTIONS.map((value) => ({ value, label: `${value.toUpperCase()} · ${OUTPAINTING_LONG_EDGES[value]}px` }))}
+                            />
                         </label>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--gm-text-3)]">
                             <span role="status">
