@@ -7,11 +7,11 @@ import { cancelCanvasVideoJob, recoverCanvasVideoJob, startCanvasVideoJob, useCa
 import type { CanvasVideoJob, CanvasVideoResult } from "@/lib/canvas-video-processing";
 
 const stage = {
-    queued: "等待本机显卡",
-    preparing: "准备视频和模型",
+    queued: "排队中",
+    preparing: "正在准备视频",
     processing: "正在处理",
-    packing: "正在封装视频",
-    uploading: "正在保存到 OSS",
+    packing: "正在整理成片",
+    uploading: "正在保存视频",
 };
 
 export function CanvasVideoProcessingResult({ job, projectId, visible, awaitingSave, onComplete }: { job: CanvasVideoJob; projectId: string; visible: boolean; awaitingSave: boolean; onComplete: (id: string, result: CanvasVideoResult) => void }) {

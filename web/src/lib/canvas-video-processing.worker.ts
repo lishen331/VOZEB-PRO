@@ -31,13 +31,13 @@ const TIMESTAMP_EPSILON = 1e-6;
 const MODEL_PATH = "/canvas/video-tools/";
 
 type Work = { job: CanvasVideoJob; sourceUrl: string; directory: string };
-type Checkpoint = { next: number; output?: CanvasVideoOutput };
+type Checkpoint = { next: number; preserveSourceDetail?: boolean; output?: CanvasVideoOutput };
 
 ort.env.wasm.numThreads = 1;
 self.addEventListener("message", (event: MessageEvent<Work>) => {
     void processVideo(event.data).then(
         (output) => self.postMessage({ type: "result", output }),
-        (error: unknown) => self.postMessage({ type: "error", message: error instanceof Error ? error.message : "本机视频处理失败" }),
+        (error: unknown) => self.postMessage({ type: "error", message: error instanceof Error ? error.message : "视频处理失败" }),
     );
 });
 
@@ -78,7 +78,7 @@ async function processVideo({ job, sourceUrl, directory }: Work): Promise<Canvas
         if (checkpoint.next < segmentCount) reportProgress(checkpoint.next * GOP_SECONDS);
         if (checkpoint.next < segmentCount) {
             const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
-            if (!adapter || adapter.info.isFallbackAdapter) throw new Error("未检测到可用的显卡，请使用开启硬件加速的 Chrome 或 Edge");
+            if (!adapter || adapter.info.isFallbackAdapter) throw new Error("当前浏览器无法启动视频处理，请在 Chrome 或 Edge 中开启图形加速后重试");
             device = await adapter.requestDevice({
                 requiredFeatures: adapter.features.has("shader-f16") ? ["shader-f16"] : [],
                 // Give ONNX Runtime the adapter limits it would request for its own device.
@@ -88,8 +88,11 @@ async function processVideo({ job, sourceUrl, directory }: Work): Promise<Canvas
                 },
             });
             const model = interpolate ? "rife49.onnx" : device.features.has("shader-f16") ? "general-x4v3.fp16.onnx" : "general-x4v3.fp32.onnx";
-            session = await ort.InferenceSession.create(MODEL_PATH + model, { executionProviders: [{ name: "webgpu", device, preferredLayout: interpolate ? "NCHW" : "NHWC" }] });
-            const renderer = interpolate ? createInterpolator(session, width, height) : null;
+            const processingSession = await ort.InferenceSession.create(MODEL_PATH + model, { executionProviders: [{ name: "webgpu", device, preferredLayout: interpolate ? "NCHW" : "NHWC" }] });
+            session = processingSession;
+            const renderer = interpolate ? createInterpolator(processingSession, width, height) : null;
+            // Finish existing partial exports with the same settings as their committed segments.
+            if (!interpolate && checkpoint.next === 0) checkpoint.preserveSourceDetail = true;
             for (let segment = checkpoint.next; segment < segmentCount; segment++) {
                 const from = segment * GOP_SECONDS;
                 const to = Math.min(from + GOP_SECONDS, interpolate ? frameCount / CANVAS_VIDEO_FPS : seconds);
@@ -100,7 +103,7 @@ async function processVideo({ job, sourceUrl, directory }: Work): Promise<Canvas
                 try {
                     await target.output.start();
                     if (renderer) await interpolateSegment(video, source, renderer, offset + from, to - from, progress);
-                    else await upscaleSegment(video, source, session, width, height, offset + from, to - from, progress);
+                    else await upscaleSegment(video, source, (sample) => upscaleFrame(processingSession, sample, width, height, checkpoint.preserveSourceDetail === true), offset + from, to - from, progress);
                     source.close();
                     await target.output.finalize();
                     checkpoint.next = segment + 1;
@@ -165,13 +168,13 @@ async function encode(source: VideoSampleSource, image: OffscreenCanvas, timesta
     }
 }
 
-async function upscaleSegment(video: InputVideoTrack, source: VideoSampleSource, session: ort.InferenceSession, width: number, height: number, start: number, duration: number, progress: (t: number) => void) {
+async function upscaleSegment(video: InputVideoTrack, source: VideoSampleSource, render: (sample: VideoSample) => Promise<OffscreenCanvas>, start: number, duration: number, progress: (t: number) => void) {
     const sink = new VideoSampleSink(video);
     const first = start === (await video.getFirstTimestamp()) ? null : await sink.getSample(start);
     if (first) {
         try {
             const firstDuration = Math.min(duration, first.timestamp + first.duration - start);
-            if (first.timestamp < start && firstDuration > TIMESTAMP_EPSILON) await encode(source, await upscaleFrame(session, first, width, height), 0, firstDuration);
+            if (first.timestamp < start && firstDuration > TIMESTAMP_EPSILON) await encode(source, await render(first), 0, firstDuration);
         } finally {
             first.close();
         }
@@ -179,7 +182,7 @@ async function upscaleSegment(video: InputVideoTrack, source: VideoSampleSource,
     for await (const sample of sink.samples(start, start + duration)) {
         try {
             const timestamp = sample.timestamp - start;
-            await encode(source, await upscaleFrame(session, sample, width, height), timestamp, Math.min(sample.duration, duration - timestamp));
+            await encode(source, await render(sample), timestamp, Math.min(sample.duration, duration - timestamp));
             progress(timestamp);
         } finally {
             sample.close();

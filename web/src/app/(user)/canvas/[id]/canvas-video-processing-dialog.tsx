@@ -64,7 +64,8 @@ export function CanvasVideoProcessingDialog({ operation, source, onClose, onStar
                     <p className="font-medium">输出帧率 60 fps</p>
                 )}
                 <p className="text-sm opacity-75">{size && output ? `原视频 ${size.width} × ${size.height} · 输出 ${output.width} × ${output.height}` : "正在读取视频信息…"}</p>
-                <p className="text-sm opacity-75">使用本机显卡处理，完成后保存到 OSS。可以离开画布继续操作。</p>
+                <p className="text-sm opacity-75">{operation === "upscale" ? "按原始比例提高视频分辨率。" : "在原有画面之间补充帧，让播放更流畅。"}</p>
+                <p className="text-sm opacity-75">成片会自动保存到画布。处理期间可以离开画布，请保持当前标签页打开。</p>
                 {tooSmall || error ? (
                     <p role="alert" className="text-sm text-red-500">
                         {error || "源视频已达到所选尺寸"}
