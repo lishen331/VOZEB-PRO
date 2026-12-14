@@ -19,6 +19,8 @@ test("图片打光上传、拖动、并发去重、刷新、下载和素材库",
     const name = `lighting_${randomUUID().slice(0, 8)}`;
     const before = (await (await admin.get("/api/admin/settings")).json()) as { settings: AuthSettings; settingsRevision: number };
     const template = before.settings.systemChannels.find((channel) => channel.id === "e2e-primary")!;
+    // RunningHub channels must remain enabled for practice and are excluded by the image-lighting router.
+    const isolatedChannels = before.settings.systemChannels.map((item) => (item.advancedConfig?.protocol === "runninghub" ? item : { ...item, practiceEnabled: false }));
     await mkdir(testInfo.outputDir, { recursive: true });
     const returnedImage = testInfo.outputPath("result.png");
     const portrait = testInfo.project.name !== "mobile-430";
@@ -56,7 +58,7 @@ test("图片打光上传、拖动、并发去重、刷新、下载和素材库",
         const configured = await admin.patch("/api/admin/settings", {
             data: {
                 settingsRevision: before.settingsRevision,
-                systemChannels: [...before.settings.systemChannels.map((item) => ({ ...item, practiceEnabled: false })), channel],
+                systemChannels: [...isolatedChannels, channel],
                 logicalModels: [...before.settings.logicalModels, { id: name, name, capability: "image", enabled: true, bindings: [{ id: name, channelId: name, upstreamModel: model, enabled: true, priority: 1 }] }],
             },
         });
@@ -443,7 +445,7 @@ test("图片打光上传、拖动、并发去重、刷新、下载和素材库",
                 }
                 const emptyPool = await admin.get("/api/admin/settings");
                 const { settingsRevision } = await emptyPool.json();
-                const disabled = await admin.patch("/api/admin/settings", { data: { settingsRevision, systemChannels: [...before.settings.systemChannels.map((item) => ({ ...item, practiceEnabled: false })), { ...channel, practiceEnabled: false }] } });
+                const disabled = await admin.patch("/api/admin/settings", { data: { settingsRevision, systemChannels: [...isolatedChannels, { ...channel, practiceEnabled: false }] } });
                 expect(disabled.ok(), await disabled.text()).toBe(true);
                 await generate.click();
                 await expect(resultPanel.getByRole("alert")).toContainText("无限练习图片池没有支持本次操作的模型");
@@ -452,7 +454,7 @@ test("图片打光上传、拖动、并发去重、刷新、下载和素材库",
                 await expect(drawer.getByRole("button", { name: "确认这次提交" })).toHaveCount(0);
                 await practice.keyboard.press("Escape");
                 const disabledSettings = await (await admin.get("/api/admin/settings")).json();
-                const enabled = await admin.patch("/api/admin/settings", { data: { settingsRevision: disabledSettings.settingsRevision, systemChannels: [...before.settings.systemChannels.map((item) => ({ ...item, practiceEnabled: false })), channel] } });
+                const enabled = await admin.patch("/api/admin/settings", { data: { settingsRevision: disabledSettings.settingsRevision, systemChannels: [...isolatedChannels, channel] } });
                 expect(enabled.ok(), await enabled.text()).toBe(true);
                 fixtureOptions.failImage = true;
                 await generate.click();
